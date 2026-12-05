@@ -402,6 +402,29 @@ function chordsHtml(l, n){
   });
   return out;
 }
+/* Cifra acompanhando o áudio. Os acordes não têm tempo próprio: o tempo de cada um é estimado pela
+   posição dele no verso, entre o começo deste verso e o do próximo. Num verso cantado, o trecho usado
+   não passa de ~0,2 s por letra (o resto costuma ser pausa). Numa linha só de acordes, eles se
+   repartem por igual até o próximo verso. Devolve [{ i: linha, k: ordem do acorde na linha, t }] por tempo. */
+function chordTimes(lines, dur){
+  var out = [];
+  lines.forEach(function(l, i){
+    if (l.t == null || !l.chords || !l.chords.length) return;
+    var t0 = l.t, t1 = null;
+    lines.forEach(function(o){ if (o.t != null && o.t > t0 && (t1 == null || o.t < t1)) t1 = o.t; });
+    if (t1 == null && dur && dur > t0) t1 = dur;
+    var ch = l.chords.slice().sort(function(a, b){ return a.i - b.i; }), len = l.text.length, n = ch.length;
+    if (!len) {
+      var step = t1 != null ? (t1 - t0) / n : 2;
+      ch.forEach(function(c, k){ out.push({ i:i, k:k, t:t0 + step * k }); });
+      return;
+    }
+    var span = Math.max(1.5, len * 0.2);
+    if (t1 != null) span = Math.min(span, t1 - t0);
+    ch.forEach(function(c, k){ out.push({ i:i, k:k, t:t0 + span * Math.min(c.i, len) / len }); });
+  });
+  return out.sort(function(a, b){ return a.t - b.t || a.i - b.i || a.k - b.k; });
+}
 function nextLine(s, from){ for (var i = Math.max(0,from); i < s.lyrics.length; i++) if (s.lyrics[i].text.trim()) return i; return -1; }
 function prevLine(s, from){ for (var i = Math.min(from, s.lyrics.length-1); i >= 0; i--) if (s.lyrics[i].text.trim()) return i; return -1; }
 function activeIdx(lines, t){ var a = -1; for (var i = 0; i < lines.length; i++) { var l = lines[i]; if (l.t != null && l.t <= t + 0.05 && (a < 0 || l.t >= lines[a].t)) a = i; } return a; }
@@ -760,7 +783,7 @@ function renderNotes(){
   else { el.classList.add('empty-n'); el.textContent = '+ Adicionar observação'; }
 }
 function renderLyrics(){
-  var box = $('#lyrics'), s = curSong(); lastActive = -2;
+  var box = $('#lyrics'), s = curSong(); lastActive = -2; lastChord = '';
   box.classList.toggle('syncing', !!state.sync || !!state.adjust);
   if (!s) { box.innerHTML = '<div class="l-empty"><p>Escolha uma música para começar.</p></div>'; $('#mkLegend').hidden = true; return; }
   if (!s.lyrics.length) { box.innerHTML = '<div class="l-empty"><p>Esta música ainda não tem letra.</p><button class="btn" data-act="editlyrics">Adicionar letra</button></div>'; return; }
@@ -785,8 +808,27 @@ function centerLine(i, force){
   if (!el) return;
   box.scrollTo({ top: el.offsetTop - box.clientHeight/2 + el.offsetHeight/2, behavior: reduceMotion ? 'auto' : 'smooth' });
 }
+var chordEv = null, lastChord = '';
+function updateChord(s){
+  var e = null;
+  if (chordsOn() && !state.sync && !state.adjust) {
+    if (!chordEv || chordEv.song !== s || chordEv.dur !== audio.duration) chordEv = { song:s, dur:audio.duration, list:chordTimes(s.lyrics, audio.duration) };
+    var list = chordEv.list, t = audio.currentTime + 0.05;
+    for (var j = 0; j < list.length && list[j].t <= t; j++) e = list[j];
+  }
+  var key = e ? e.i + ':' + e.k : '';
+  if (key === lastChord) return;
+  lastChord = key;
+  var box = $('#lyrics');
+  box.querySelectorAll('.now').forEach(function(x){ x.classList.remove('now'); });
+  var el = e && box.querySelector('.line[data-i="' + e.i + '"]');
+  var c = el && el.querySelectorAll('.ch, .ch-only b')[e.k];
+  if (c) c.classList.add('now');
+}
 function updateActive(){
   var s = curSong(); if (!s || !s.lyrics.length) return;
+  if (lastActive === -2) chordEv = null;   /* tempos mexidos, outra música ou outro ponto: refaz a conta */
+  updateChord(s);
   var a = activeIdx(s.lyrics, audio.currentTime);
   if (a === lastActive) return;
   lastActive = a;

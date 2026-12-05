@@ -145,6 +145,12 @@ main{flex:1;overflow-y:auto;padding:4px 12px 16px;min-height:0}
 .ch-only{display:flex;flex-wrap:wrap;gap:.2em 1.1em;font-size:.72em;line-height:1.6;color:var(--hl)}
 .line.ch-line{line-height:1.3}
 .line.on .ch-only{color:var(--text)}
+/* Acorde que está soando agora: maior e em destaque, sem mexer no lugar da letra */
+.ch,.ch-only b{transform-origin:left bottom;transition:transform .15s,background-color .15s,color .15s,box-shadow .15s}
+.ch-only b{display:inline-block;border-radius:.25em}
+.ch{border-radius:.25em}
+.ch.now,.ch-only b.now,.line.on .ch.now,.line.on .ch-only b.now{color:var(--btn-ink);background:var(--btn);box-shadow:0 0 0 .2em var(--btn);transform:scale(1.3);z-index:1}
+@media (prefers-reduced-motion: reduce){ .ch,.ch-only b{transition:none} }
 .field-hint{margin:6px 0 0!important}
 .tr-now{font-size:1.05rem;color:var(--text)!important}
 .tr-now span{color:var(--muted)}
