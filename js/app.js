@@ -185,6 +185,17 @@ function transposeChord(c, n){
   return transposeNote(m[1], n, flat) + m[2] + (m[3] ? '/' + transposeNote(m[3], n, flat || (m[3].length > 1 && m[3][1] === 'b')) : '');
 }
 function hasChords(s){ return !!s && s.lyrics.some(function(l){ return l.chords && l.chords.length; }); }
+function byPos(a, b){ return a.i - b.i; }
+/* Tempo marcado do acorde: o = segundos a partir do começo do verso (anda junto quando o verso é ajustado) */
+function hasChordTimes(s){ return !!s && s.lyrics.some(function(l){ return l.chords && l.chords.some(function(c){ return c.o != null; }); }); }
+/* Ao reescrever um verso, os acordes que continuam (mesmo nome, na mesma ordem) mantêm o tempo marcado */
+function carryChordTimes(oldCh, newCh){
+  if (!oldCh || !newCh) return;
+  var old = oldCh.slice().sort(byPos), p = 0;
+  newCh.slice().sort(byPos).forEach(function(n){
+    for (var j = p; j < old.length; j++) if (old[j].c === n.c) { if (old[j].o != null) n.o = old[j].o; p = j + 1; return; }
+  });
+}
 function songKey(s){
   for (var i = 0; i < s.lyrics.length; i++) {
     var ch = s.lyrics[i].chords;
@@ -402,10 +413,11 @@ function chordsHtml(l, n){
   });
   return out;
 }
-/* Cifra acompanhando o áudio. Os acordes não têm tempo próprio: o tempo de cada um é estimado pela
-   posição dele no verso, entre o começo deste verso e o do próximo. Num verso cantado, o trecho usado
-   não passa de ~0,2 s por letra (o resto costuma ser pausa). Numa linha só de acordes, eles se
-   repartem por igual até o próximo verso. Devolve [{ i: linha, k: ordem do acorde na linha, t }] por tempo. */
+/* Cifra acompanhando o áudio. Acorde com tempo marcado (Sincronizar acordes) usa esse tempo. Os outros
+   são estimados pela posição no verso, entre o começo deste verso e o do próximo: num verso cantado, o
+   trecho usado não passa de ~0,2 s por letra (o resto costuma ser pausa); numa linha só de acordes, eles
+   se repartem por igual até o próximo verso. Entre dois acordes marcados, o estimado fica no meio deles,
+   pela posição. Devolve [{ i: linha, k: ordem do acorde na linha, t }] por tempo. */
 function chordTimes(lines, dur){
   var out = [];
   lines.forEach(function(l, i){
@@ -413,15 +425,36 @@ function chordTimes(lines, dur){
     var t0 = l.t, t1 = null;
     lines.forEach(function(o){ if (o.t != null && o.t > t0 && (t1 == null || o.t < t1)) t1 = o.t; });
     if (t1 == null && dur && dur > t0) t1 = dur;
-    var ch = l.chords.slice().sort(function(a, b){ return a.i - b.i; }), len = l.text.length, n = ch.length;
+    var ch = l.chords.slice().sort(byPos), len = l.text.length, n = ch.length, ts;
     if (!len) {
       var step = t1 != null ? (t1 - t0) / n : 2;
-      ch.forEach(function(c, k){ out.push({ i:i, k:k, t:t0 + step * k }); });
-      return;
+      ts = ch.map(function(c, k){ return t0 + step * k; });
+    } else {
+      var span = Math.max(1.5, len * 0.2);
+      if (t1 != null) span = Math.min(span, t1 - t0);
+      ts = ch.map(function(c){ return t0 + span * Math.min(c.i, len) / len; });
     }
-    var span = Math.max(1.5, len * 0.2);
-    if (t1 != null) span = Math.min(span, t1 - t0);
-    ch.forEach(function(c, k){ out.push({ i:i, k:k, t:t0 + span * Math.min(c.i, len) / len }); });
+    var fixed = ch.map(function(c){ return typeof c.o === 'number' ? Math.max(0, t0 + c.o) : null; });
+    ch.forEach(function(c, k){
+      var t = fixed[k];
+      if (t == null) {
+        var p = k - 1, q = k + 1;
+        while (p >= 0 && fixed[p] == null) p--;
+        while (q < n && fixed[q] == null) q++;
+        t = ts[k];
+        if (p >= 0 && q < n) {
+          var w = len && ch[q].i > ch[p].i ? (c.i - ch[p].i) / (ch[q].i - ch[p].i) : (k - p) / (q - p);
+          t = fixed[p] + (fixed[q] - fixed[p]) * w;
+        } else if (p >= 0 && t <= fixed[p]) {
+          /* o marcado antes dele entrou tarde: reparte o resto do verso, até o próximo */
+          var end = t1 != null ? t1 : fixed[p] + 2;
+          var rest = len ? (c.i - ch[p].i) / Math.max(1, len - ch[p].i) : (k - p) / (n - p);
+          t = fixed[p] + Math.max(0.01 * (k - p), (end - fixed[p]) * rest);
+        }
+        else if (q < n) t = Math.min(t, fixed[q] - 0.01 * (q - k));
+      }
+      out.push({ i:i, k:k, t:t });
+    });
   });
   return out.sort(function(a, b){ return a.t - b.t || a.i - b.i || a.k - b.k; });
 }
@@ -789,7 +822,7 @@ function renderLyrics(){
   if (!s.lyrics.length) { box.innerHTML = '<div class="l-empty"><p>Esta música ainda não tem letra.</p><button class="btn" data-act="editlyrics">Adicionar letra</button></div>'; return; }
   var synced = s.lyrics.some(function(l){ return l.t != null; });
   var useSpacer = synced || state.sync;
-  var showCh = chordsOn(), tr = s.transpose || 0, tags = synced ? partTags(s) : {};
+  var showCh = chordsOn() || !!(state.sync && state.sync.chords), tr = s.transpose || 0, tags = synced ? partTags(s) : {};
   box.innerHTML = (useSpacer ? '<div class="spacer"></div>' : '<p class="hint">Esta letra ainda não tem tempos. Toque em “Sincronizar” e marque o começo de cada verso enquanto a música toca.</p>') +
     s.lyrics.map(function(l, i){
       var ch = showCh && l.chords && l.chords.length;
@@ -858,6 +891,9 @@ function renderTools(){
   var syncing = !!state.sync, adj = state.adjust;
   renderParts(); $('#parts').hidden = syncing || !!adj;
   $('#tools').hidden = syncing || !!adj; $('#syncBar').hidden = !syncing; $('#adjBar').hidden = !adj;
+  var chSync = syncing && !!state.sync.chords;
+  $('#sMark').textContent = chSync ? 'Marcar acorde' : 'Marcar linha';
+  $('#sUndo').textContent = chSync ? 'Voltar acorde' : 'Voltar linha';
   if (adj) renderAdjust();
 }
 async function playAt(i, noPlay){
@@ -991,10 +1027,14 @@ function startSync(){
 function markTarget(){
   var box = $('#lyrics');
   box.querySelectorAll('.line.target').forEach(function(el){ el.classList.remove('target'); });
+  box.querySelectorAll('.ch-target').forEach(function(el){ el.classList.remove('ch-target'); });
   var idx = state.sync ? state.sync.idx : state.adjust ? state.adjust.idx : -1;
   if (idx < 0) return;
   var el = box.querySelector('.line[data-i="' + idx + '"]');
   if (el) el.classList.add('target');
+  var sy = state.sync, x = sy && sy.chords && sy.list[sy.pos];
+  var c = el && x && el.querySelectorAll('.ch, .ch-only b')[x.k];
+  if (c) c.classList.add('ch-target');
 }
 function markLine(){
   var s = curSong(), sy = state.sync; if (!s || !sy || sy.idx < 0) return;
@@ -1028,7 +1068,8 @@ function cancelSync(){
   if (!s || !sy) return;
   clearTimeout(saveTimers[s.id]);
   delete saveTimers[s.id];
-  s.lyrics.forEach(function(l, i){
+  if (sy.chords) sy.list.forEach(function(x, j){ var o = sy.original[j]; if (o != null) x.c.o = o; else delete x.c.o; });
+  else s.lyrics.forEach(function(l, i){
     var original = sy.originalTimes[i];
     if (original && original.present) l.t = original.value;
     else delete l.t;
@@ -1037,6 +1078,51 @@ function cancelSync(){
   save('songs', s).catch(function(){ toast('Não foi possível salvar a letra'); });
   renderTools(); renderLyrics(); renderView(); renderMini();
   toast('Sincronização cancelada');
+}
+/* ---------- Sincronizar acordes: toque no momento em que cada acorde entra ---------- */
+function chordTargets(s){
+  var out = [];
+  s.lyrics.forEach(function(l, i){
+    if (l.t != null && l.chords && l.chords.length) l.chords.slice().sort(byPos).forEach(function(c, k){ out.push({ i:i, k:k, c:c }); });
+  });
+  return out.sort(function(a, b){ return s.lyrics[a.i].t - s.lyrics[b.i].t || a.i - b.i || a.k - b.k; });
+}
+function startChordSync(){
+  var s = curSong(); if (!s) return;
+  if (state.adjust) finishAdjust(true);
+  var list = chordTargets(s);
+  if (!list.length) { toast('Sincronize os versos primeiro'); return; }
+  var pos = list.findIndex(function(x){ return x.c.o == null; }); if (pos < 0) pos = 0;
+  state.sync = { chords:true, list:list, pos:pos, idx:list[pos].i, original:list.map(function(x){ return x.c.o; }) };
+  if (pos > 0) { audio.currentTime = Math.max(0, s.lyrics[list[pos].i].t - 3); lastActive = -2; }
+  renderTools(); renderLyrics();
+  centerLine(state.sync.idx, true);
+  toast('Dê play e toque em “Marcar acorde” quando cada acorde entrar');
+}
+function chordSyncGo(pos){
+  var sy = state.sync; sy.pos = pos; sy.idx = sy.list[pos].i; markTarget(); centerLine(sy.idx, true);
+}
+function markChord(){
+  var s = curSong(), sy = state.sync; if (!s || !sy || !sy.chords || sy.pos >= sy.list.length) return;
+  if (audio.paused) { toast('Dê play primeiro'); return; }
+  var x = sy.list[sy.pos];
+  x.c.o = +(Math.max(0, audio.currentTime - 0.15) - s.lyrics[x.i].t).toFixed(2);
+  saveSongSoon(s); lastActive = -2;
+  if (sy.pos + 1 >= sy.list.length) { finishSync(); toast('Acordes sincronizados'); return; }
+  chordSyncGo(sy.pos + 1);
+}
+function undoChord(){
+  var s = curSong(), sy = state.sync; if (!s || !sy || !sy.chords || !sy.pos) return;
+  var x = sy.list[sy.pos - 1], t = s.lyrics[x.i].t + (x.c.o || 0);
+  delete x.c.o;
+  audio.currentTime = Math.max(0, t - 3); lastActive = -2;
+  saveSongSoon(s); chordSyncGo(sy.pos - 1);
+}
+function clearChordTimes(){
+  var s = curSong(); if (!s) return;
+  s.lyrics.forEach(function(l){ (l.chords || []).forEach(function(c){ delete c.o; }); });
+  lastActive = -2;
+  save('songs', s).then(function(){ toast('Acordes de volta ao tempo estimado'); }, function(){ toast('Não foi possível salvar a letra'); });
 }
 function snapshotTimes(s){
   return s.lyrics.map(function(l){
@@ -1206,6 +1292,13 @@ function notesEditor(s){
   };
 }
 function carryNotes(oldL, newL){
+  var cpool = oldL.filter(function(l){ return l.chords && l.chords.some(function(c){ return c.o != null; }); });
+  newL.forEach(function(l){
+    if (!l.chords) return;
+    var k = cpool.findIndex(function(p){ return p.text === l.text && p.t === l.t; });
+    if (k < 0) k = cpool.findIndex(function(p){ return p.text === l.text; });
+    if (k >= 0) { carryChordTimes(cpool[k].chords, l.chords); cpool.splice(k, 1); }
+  });
   var vpool = oldL.filter(function(l){ return l.vnotes && l.vnotes.length; }).map(function(l){ return { text:l.text, vnotes:l.vnotes }; });
   newL.forEach(function(l){ var k = vpool.findIndex(function(p){ return p.text === l.text; }); if (k >= 0) { l.vnotes = vpool[k].vnotes; vpool.splice(k, 1); } });
   var mpool = oldL.filter(function(l){ return l.marks && l.marks.length; }).map(function(l){ return { text:l.text, marks:l.marks }; });
@@ -1280,6 +1373,7 @@ function lineEditor(s, i){
       var sc = splitChords(cleanVerse($('#lvTxt').value)), note = $('#lnTxt').value.trim();
       if (!sc.text && !sc.chords.length) { toast('Escreva o verso ou use Apagar'); $('#lvTxt').focus(); return; }
       var mks = relocateMarks(work.text, sc.text, work.marks);
+      carryChordTimes(l.chords, sc.chords);
       l.text = sc.text; if (sc.chords.length) l.chords = sc.chords; else delete l.chords;
       if (mks.length) l.marks = mks; else delete l.marks;
       if (note) l.note = note; else delete l.note;
@@ -1382,7 +1476,11 @@ function cleanLyrics(arr){
     if (typeof l.note === 'string' && l.note.trim()) o.note = l.note.slice(0, 200);
     if (Array.isArray(l.chords)) {
       var cs = l.chords.filter(function(c){ return c && typeof c.c === 'string' && c.c.trim() && typeof c.i === 'number' && isFinite(c.i); }).slice(0, 40)
-        .map(function(c){ return { i: Math.max(0, Math.min(o.text.length, Math.round(c.i))), c: c.c.trim().slice(0, 12) }; });
+        .map(function(c){
+          var x = { i: Math.max(0, Math.min(o.text.length, Math.round(c.i))), c: c.c.trim().slice(0, 12) };
+          if (typeof c.o === 'number' && isFinite(c.o) && Math.abs(c.o) < 3600) x.o = +c.o.toFixed(2);
+          return x;
+        });
       if (cs.length) o.chords = cs;
     }
     var vn = cleanVnotes(l.vnotes); if (vn.length) o.vnotes = vn;
@@ -2223,6 +2321,11 @@ document.addEventListener('click', async function(e){
       if (lyrLp.suppress) { lyrLp.suppress = false; break; }
       if (stageOn()) { showStageCtl(!$('#player').classList.contains('show-ctl')); break; }
       var s = curSong(); if (!s) break;
+      if (state.sync && state.sync.chords) {
+        var cp = state.sync.list.findIndex(function(x){ return x.i === i; });
+        if (cp < 0) toast('Este verso não tem acordes para marcar'); else chordSyncGo(cp);
+        break;
+      }
       if (state.sync) { state.sync.idx = i; markTarget(); break; }
       if (state.adjust) {
         if (!s.lyrics[i] || s.lyrics[i].t == null) { toast('Este verso não tem tempo. Use Sincronizar.'); break; }
@@ -2290,7 +2393,8 @@ $('#bSync').onclick = function(){
   actionSheet('Tempos da letra', [
     { label:'Ajustar tempos (±1s, ±5s, ±10s)', fn:startAdjust },
     { label:'Sincronizar de novo, verso por verso', fn:startSync }
-  ]);
+  ].concat(hasChords(s) ? [{ label:'Sincronizar acordes, um por um', fn:startChordSync }] : [])
+   .concat(hasChordTimes(s) ? [{ label:'Acordes de volta ao tempo estimado', fn:clearChordTimes }] : []));
 };
 $('#adjBar').addEventListener('click', function(e){
   var b = e.target.closest('button'); if (!b || !state.adjust) return;
@@ -2299,8 +2403,8 @@ $('#adjBar').addEventListener('click', function(e){
   else if (b.id === 'aDone') { finishAdjust(); toast('Tempos salvos'); }
   else if (b.id === 'aCancel') cancelAdjust();
 });
-$('#sMark').onclick = markLine;
-$('#sUndo').onclick = undoLine;
+$('#sMark').onclick = function(){ if (state.sync && state.sync.chords) markChord(); else markLine(); };
+$('#sUndo').onclick = function(){ if (state.sync && state.sync.chords) undoChord(); else undoLine(); };
 $('#sDone').onclick = function(){ finishSync(); toast('Sincronização salva'); };
 $('#sCancel').onclick = cancelSync;
 var sizes = ['s','m','l'];
