@@ -8,6 +8,7 @@ Tudo roda no navegador, sem build nem dependências. Nenhuma música, letra ou a
 
 | Versão | O que mudou |
 | --- | --- |
+| **2.13** | **Mixer**: as versões tocam juntas, cada uma com seu volume, mudo e solo, e **Destacar meu naipe**. **Gravar voz** pelo microfone por cima da base, com ajuste de atraso; a gravação vira uma faixa do mixer e vai no pacote de ensaio. |
 | **2.10** | **Sincronizar acordes**: marque o momento exato de cada acorde tocando em **Marcar acorde** enquanto a música toca. Os tempos acompanham o **Ajustar tempos**, a edição do verso, o backup e o pacote de ensaio. |
 | **2.9** | **Cifra acompanhando o áudio**: o acorde que está soando acende no player e no modo palco (maior e com fundo amarelo). |
 | **2.8** | Para o regente: **pacote de ensaio** (playlist com dados e áudios num .zip, que o coro importa pronto), **notas iniciais por naipe** (diapasão no player) e **anotações por naipe**. |
@@ -30,6 +31,8 @@ Tudo roda no navegador, sem build nem dependências. Nenhuma música, letra ou a
 - O que acontece ao terminar uma música: pausar, seguir a fila até o fim (padrão), repetir a música ou repetir a fila toda
 - Trocar o áudio de uma música (arquivo errado ou gravação melhor), mantendo letra, cifras, partes, marca-texto e anotações
 - **Versões por naipe** (kits do coral): várias gravações da mesma música (Tutti, Soprano, Contralto, Tenor, Baixo, Piano) com uma letra só. Arquivos como `Ave Maria - Soprano.mp3` são agrupados ao adicionar; no player, os botões de versão trocam a voz no mesmo ponto da música, e **Meu naipe** abre sempre a sua voz
+- **Mixer**: as versões tocando juntas, sincronizadas, cada uma com volume, **M** (mudo) e **S** (solo). **Destacar meu naipe** deixa a sua voz em primeiro plano. A primeira versão é a base: letra, acordes, partes, A–B e velocidade seguem o tempo dela
+- **Gravar voz** por cima da base, pelo microfone (com fone com fio): contagem, gravação a partir do começo, do ponto atual ou do trecho repetido, revisão com **Ouvir junto** e **Atraso da voz** (guardado por aparelho). A gravação fica em WAV (cerca de 3 MB por minuto) e vira mais uma faixa do mixer
 - Controles na tela de bloqueio e nos fones, quando o celular permite
 
 ### Letras e cifras
@@ -93,6 +96,8 @@ Atalhos para o dia a dia:
 - **Palavra ou acorde errado:** segure o verso.
 - **Acorde acendendo fora de hora:** **Sincronizar → Sincronizar acordes, um por um** (os versos precisam estar sincronizados antes).
 - **Estudar a sua voz no kit do coral:** adicione todos os arquivos do kit de uma vez, toque em **Agrupar** e escolha **Meu naipe** em **⋯ → Versões (naipe)…**.
+- **Ouvir os naipes juntos:** botão **Mixer** no player → **Tocar juntas** (ou **Destacar meu naipe**).
+- **Gravar a sua voz por cima da base:** com fone com fio, **Letra → Gravar voz por cima…**.
 - **Mandar o repertório para o coro:** playlist → **Opções** → **Enviar pacote de ensaio**. O coro importa em **Importar dados**.
 - **Dar o tom antes de começar:** **Letra → Notas iniciais por naipe…** e depois o ícone de diapasão no alto do player.
 - **Avisar só um naipe:** segure o verso → **+ Anotação para um naipe**.
@@ -129,7 +134,7 @@ Se mudar uma tela do app, refaça os prints do tutorial com `node tools/prints-t
 Os testes abrem o app de verdade no Chrome, em tela de celular, e conferem cada funcionalidade (tocar, letras, cifras e acordes no tempo, partes, marca-texto, palco e pedal, importação, versões por naipe, pacote de ensaio, funcionamento sem internet, atualização e tutorial). Não precisam instalar nada além do **Node 22 ou mais novo** e do **Chrome**.
 
 ```text
-node tests/run.mjs                 todas as suítes (≈ 8 min)
+node tests/run.mjs                 todas as suítes (≈ 10 min)
 node tests/run.mjs cifras palco    só as que têm esses nomes no arquivo
 node tests/run.mjs --ver           com o Chrome visível, para acompanhar
 npm test                           o mesmo que node tests/run.mjs
@@ -149,6 +154,8 @@ O Chrome é encontrado sozinho no Windows, no macOS e no Linux; se estiver em ou
 | `palco-pedal` | pedal nos 3 modos, teclado, modo palco, duração do repertório |
 | `importacao` | Escolher áudio, Usar letra importada, Trocar o áudio, vínculo pelo nome |
 | `versoes-naipe` | nomes de arquivo com naipe, agrupar, trocar de voz no mesmo ponto, Meu naipe, gerenciar versões |
+| `mixer` | tocar juntas, faixas sincronizadas com a base (seek, pausa, velocidade), mudo/solo/volume, Destacar meu naipe, recarregar, desligar |
+| `gravar` | gravar com microfone falso, contagem, parar/pausar/cancelar, revisão e atraso, WAV com início certo, prévia junto, Gravar de novo/Descartar, pacote leva as gravações |
 | `regente` | anotações por naipe, notas iniciais, pacote de ensaio (ZIP válido, importar, reimportar, recompactado) |
 | `pwa` | manifesto, instalável, sem internet, aviso de versão nova e atualização |
 | `tutorial` | imagens e sumário, abrir pela Ajuda sem parar a música, voltar, sem internet |
@@ -157,7 +164,7 @@ Para escrever um teste novo, crie `tests/<nome>.test.mjs` exportando `{ name, ru
 
 ## Onde ficam os dados
 
-Músicas, letras, anotações e playlists ficam no IndexedDB do navegador, no aparelho e no endereço onde foram criadas. As preferências do aparelho (tema, músicas por página, “ao terminar”, cifras visíveis, nomes das cores, pedal, meu naipe e anotações de outros naipes visíveis ou não) ficam no `localStorage`.
+Músicas, letras, anotações e playlists ficam no IndexedDB do navegador, no aparelho e no endereço onde foram criadas. As preferências do aparelho (tema, músicas por página, “ao terminar”, cifras visíveis, nomes das cores, pedal, meu naipe, anotações de outros naipes visíveis ou não e o atraso da gravação de voz). Os volumes do mixer ficam guardados em cada música, só neste aparelho (não vão no backup nem no pacote) ficam no `localStorage`.
 
 O app limita os áudios a 1 GB (cerca de 100 a 200 músicas em MP3), já que é feito para o repertório em ensaio, não para guardar uma coleção. O fim da aba Músicas mostra quanto foi usado e quanto falta; músicas que passariam do limite não são adicionadas. O limite fica na constante `STORAGE_LIMIT` em `js/app.js`.
 
@@ -257,6 +264,6 @@ Campos:
 
 ### Pacote de ensaio (.zip)
 
-Um ZIP comum (sem compressão, porque o áudio já é comprimido) com `ensaio.json` e a pasta `audio/`. O `ensaio.json` tem `"kind": "pacote"`, a `playlist` (nome e ordem) e, em cada música, os mesmos campos do arquivo de dados mais `audio`: a lista de gravações (`name` da versão, `file` dentro do ZIP, `type`, `duration`). O app também lê pacotes recompactados com compressão (deflate).
+Um ZIP comum (sem compressão, porque o áudio já é comprimido) com `ensaio.json` e a pasta `audio/`. O `ensaio.json` tem `"kind": "pacote"`, a `playlist` (nome e ordem) e, em cada música, os mesmos campos do arquivo de dados mais `audio`: a lista de gravações (`name` da versão, `file` dentro do ZIP, `type`, `duration` e, nas vozes gravadas por cima da base, `at`: o ponto da música, em segundos, onde a gravação começa). A primeira gravação é a base. O app também lê pacotes recompactados com compressão (deflate).
 
 `parts`, `chords`, `transpose`, `marks`, `markNames`, `versions`, `pitches` e `vnotes` são opcionais: arquivos exportados antes dessas versões continuam importando.

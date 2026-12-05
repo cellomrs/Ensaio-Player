@@ -43,7 +43,7 @@ export default {
     await ev(`T.idb(async d => { const s = (await T.getAll(d, 'songs')).find(x => x.title === 'Ave Maria'); s.lyrics = [{ t:1, text:'Ave Maria, gratia plena' }, { t:4, text:'Dominus tecum' }, { t:7, text:'Benedicta tu' }]; s.parts = [{ t:0, name:'Intro' }, { t:3, name:'Verso' }, { t:6, name:'Refrão' }]; await T.putAll(d, 'songs', [s]); })`);
     await page.go(t.origin + '/');
     await ev(`T.openSong('Ave Maria')`);
-    await t.check('player mostra os botões de versão', await ev(`[...document.querySelectorAll('#versions .ver-chip')].map(x => x.textContent + (x.classList.contains('on') ? ' ✓' : ''))`), ['Soprano ✓', 'Contralto', 'Tenor', 'Baixo', 'Piano', '⋯']);
+    await t.check('player mostra o Mixer e os botões de versão', await ev(`[...document.querySelectorAll('#versions .ver-chip')].map(x => x.textContent + (x.classList.contains('on') ? ' ✓' : ''))`), ['Mixer', 'Soprano ✓', 'Contralto', 'Tenor', 'Baixo', 'Piano', '⋯']);
     await ev(`(async()=>{ __a.currentTime = 6.5; await __a.play().catch(()=>{}); await T.sleep(400); [...document.querySelectorAll('#versions .ver-chip')].find(x => x.textContent === 'Tenor').click(); await T.sleep(1200); })()`);
     await t.check('trocar para Tenor tocando: continua do mesmo ponto, no áudio do Tenor', await st(), x => x.versao === 'Tenor' && x.tocando && x.duracao === 12 && x.pos >= 6.4 && x.pos < 9);
     await ev(`(async()=>{ await T.hold(document.querySelectorAll('#parts .part-chip[data-k]')[2]); T.act('Repetir esta parte'); await T.sleep(400); await T.key('v', null, 900); })()`);

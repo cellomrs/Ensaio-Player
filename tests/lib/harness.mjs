@@ -55,6 +55,7 @@ export function findChrome(){
 export async function launchChrome({ headed = false } = {}){
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ens-'));
   const args = ['--remote-debugging-port=0', '--user-data-dir=' + profile, '--autoplay-policy=no-user-gesture-required', '--mute-audio',
+    '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'];
   if (!headed) args.unshift('--headless=new');
   if (process.env.CI) args.push('--no-sandbox');
@@ -137,7 +138,8 @@ export class Page {
 export const PAGE_HELPERS = `
 (function(){
   const _A = window.Audio;
-  window.Audio = function(...a){ const x = new _A(...a); if (!window.__a) window.__a = x; return x; };
+  window.__as = [];
+  window.Audio = function(...a){ const x = new _A(...a); if (!window.__a) window.__a = x; window.__as.push(x); return x; };
   window.__blobs = [];
   const _c = URL.createObjectURL;
   URL.createObjectURL = function(b){ if (b && b.type && /json|zip/.test(b.type)) window.__blobs.push(b); return _c.call(URL, b); };

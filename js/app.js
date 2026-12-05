@@ -329,9 +329,14 @@ function cleanPitches(arr){
 }
 function hasPitches(s){ return !!(s && s.pitches && s.pitches.length); }
 var actx = null;
+/* Web Audio do app (diapasão e mixer), criado no primeiro uso */
+function getCtx(){
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume().catch(function(){});
+  return actx;
+}
 function playTones(freqs, when, dur){
-  try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ toast('Este aparelho não toca notas'); return; }
-  if (actx.state === 'suspended') actx.resume();
+  try { getCtx(); } catch(e){ toast('Este aparelho não toca notas'); return; }
   var t0 = actx.currentTime + (when || 0), out = actx.createGain();
   out.gain.value = 0.32 / Math.max(1, freqs.length * 0.75);
   out.connect(actx.destination);
@@ -888,9 +893,9 @@ function renderTools(){
   var rb = $('#bRepeat'), r = REPEAT[repeatMode];
   rb.innerHTML = r.icon; rb.setAttribute('aria-label', 'Ao terminar: ' + r.label + '. Toque para mudar');
   rb.setAttribute('aria-pressed', repeatMode !== 'next' ? 'true' : 'false');
-  var syncing = !!state.sync, adj = state.adjust;
-  renderParts(); $('#parts').hidden = syncing || !!adj;
-  $('#tools').hidden = syncing || !!adj; $('#syncBar').hidden = !syncing; $('#adjBar').hidden = !adj;
+  var syncing = !!state.sync, adj = state.adjust, rec = !!state.rec;
+  renderParts(); $('#parts').hidden = syncing || !!adj || rec;
+  $('#tools').hidden = syncing || !!adj || rec; $('#syncBar').hidden = !syncing; $('#adjBar').hidden = !adj; $('#recBar').hidden = !rec;
   var chSync = syncing && !!state.sync.chords;
   $('#sMark').textContent = chSync ? 'Marcar acorde' : 'Marcar linha';
   $('#sUndo').textContent = chSync ? 'Voltar acorde' : 'Voltar linha';
@@ -900,9 +905,12 @@ async function playAt(i, noPlay){
   if (i < 0 || i >= state.queue.length) return;
   if (state.sync) finishSync(true);
   if (state.adjust) finishAdjust(true);
+  if (state.rec) recCancel();
+  recPreviewStop();
   state.qi = i;
+  mixStop();
   var s = curSong();
-  state.vid = pickVersion(s);
+  state.vid = mixWanted(s) ? s.id : pickVersion(s);
   var a = await loadAudio(state.vid);
   if (!a && state.vid !== s.id) { state.vid = s.id; a = await loadAudio(s.id); }
   if (!a) { toast('O áudio de “' + s.title + '” não foi encontrado'); return; }
@@ -911,6 +919,7 @@ async function playAt(i, noPlay){
   audio.src = curUrl;
   applyRate();
   state.loopA = state.loopB = null; state.loopPart = null; lastPart = -2;
+  if (mixWanted(s)) await mixStart(s);
   if (!noPlay) { try { await audio.play(); } catch(e){} }
   updateMediaSession();
   renderMini(); renderPlayer(); renderView();
@@ -984,6 +993,7 @@ function tick(){
     updatePartActive();
   }
   checkLoop();
+  if ((mix || recPreview) && performance.now() - mixSyncAt > 250) { mixSyncAt = performance.now(); mixSync(); }
   requestAnimationFrame(tick);
 }
 
@@ -1207,10 +1217,10 @@ function cancelAdjust(){
 var cancelFn = null, modalOpenedAt = 0;
 function modal(html, onCancel){
   modalOpenedAt = Date.now();
-  $('#sheet').innerHTML = html; $('#modal').hidden = false; cancelFn = onCancel || null;
+  $('#sheet').innerHTML = html; $('#modal').hidden = false; cancelFn = onCancel || null; $('#sheet').oninput = null;
   var f = $('#sheet').querySelector('[autofocus]'); if (f) setTimeout(function(){ f.focus(); }, 50);
 }
-function closeModal(){ $('#modal').hidden = true; $('#sheet').innerHTML = ''; $('#sheet').onclick = null; $('#sheet').onchange = null; cancelFn = null; }
+function closeModal(){ $('#modal').hidden = true; $('#sheet').innerHTML = ''; $('#sheet').onclick = null; $('#sheet').onchange = null; $('#sheet').oninput = null; cancelFn = null; }
 function cancelModal(){ var f = cancelFn; closeModal(); if (f) f(); }
 $('#modal').addEventListener('click', function(e){ if (e.target === $('#modal') && Date.now() - modalOpenedAt > 450) cancelModal(); });
 $('#sheet').addEventListener('click', function(e){ if (Date.now() - modalOpenedAt < 450) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
@@ -1759,7 +1769,7 @@ function naipeKey(name){
 }
 function naipeRank(name){ var k = NAIPE_RANK.indexOf(naipeKey(name)); return k < 0 ? 99 : k; }
 function pickVersion(s){
-  var vs = versionsOf(s), my = myNaipe();
+  var vs = versionsOf(s).filter(function(v, k){ return !k || !v.at; }), my = myNaipe();
   if (my && hasVersions(s)) { var v = vs.find(function(x){ return naipeKey(x.name) === naipeKey(my); }); if (v) return v.id; }
   return vs[0].id;
 }
@@ -1806,16 +1816,26 @@ async function storeVersionFile(s, f, name){
 function renderVersions(){
   var s = curSong(), box = $('#versions');
   if (!s || !hasVersions(s)) { box.hidden = true; box.innerHTML = ''; return; }
-  var cur = curVersion();
+  var cur = curVersion(), mixing = !!(mix && mix.s === s);
   box.hidden = false;
-  box.innerHTML = versionsOf(s).map(function(v){
-    var on = v.id === cur.id;
-    return '<button class="ver-chip' + (on ? ' on' : '') + '" data-vid="' + v.id + '" aria-pressed="' + on + '">' + esc(v.name) + '</button>';
-  }).join('') + '<button class="ver-chip edit" data-vedit="1" aria-label="Versões e meu naipe">⋯</button>';
+  box.innerHTML = '<button class="ver-chip mx-chip' + (mixing ? ' on' : '') + '" data-mixer="1" aria-pressed="' + mixing + '">Mixer</button>' +
+    versionsOf(s).map(function(v){
+      var on = mixing ? mixHeard(s, v.id) > 0 : v.id === cur.id;
+      return '<button class="ver-chip' + (on ? ' on' : '') + (mixing ? ' mixv' : '') + '" data-vid="' + v.id + '" aria-pressed="' + on + '"' +
+        (mixing ? ' aria-label="' + esc(v.name) + (on ? ': tocando. Toque para silenciar' : ': em silêncio. Toque para ouvir') + '"' : '') + '>' + esc(v.name) + '</button>';
+    }).join('') + '<button class="ver-chip edit" data-vedit="1" aria-label="Versões e meu naipe">⋯</button>';
 }
-async function switchVersion(vid){
+async function switchVersion(vid, keepMix){
   var s = curSong(); if (!s) return;
   var v = versionsOf(s).find(function(x){ return x.id === vid; }); if (!v) return;
+  if (v.at && !keepMix) {
+    /* gravação feita por cima da base: começa em outro ponto, então toca no mixer, sozinha */
+    versionsOf(s).forEach(function(x){ mixSet(s, x.id, 's', x.id === v.id); });
+    await mixEnable(s, true);
+    toast(v.name + ': gravação, tocando sozinha no mixer', 2500);
+    return;
+  }
+  if (mix && !keepMix) { s.mix.on = false; saveSong(s); mixStop(); }
   if (vid === state.vid && audio.src) return;
   var a = await loadAudio(vid); if (!a) { toast('O áudio desta versão não foi encontrado'); return; }
   var t = audio.currentTime || 0, playing = !audio.paused;
@@ -1834,12 +1854,13 @@ async function switchVersion(vid){
   renderVersions(); renderStage(); updateMediaSession(); setPlayIcons();
   var timed = s.lyrics.some(function(l){ return l.t != null; }) || (s.parts && s.parts.length);
   var d = vDuration(s, v), d0 = s.duration;
+  if (keepMix) return;
   if (timed && d && d0 && Math.abs(d - d0) > 2) toast(v.name + ': esta versão tem outra duração, os tempos da letra podem não bater', 4000);
   else toast(v.name, 1200);
 }
 function cycleVersion(){
   var s = curSong(); if (!hasVersions(s)) return;
-  var vs = versionsOf(s), k = vs.indexOf(curVersion());
+  var vs = versionsOf(s).filter(function(v, k){ return !k || !v.at; }), k = vs.indexOf(curVersion());
   switchVersion(vs[(k + 1) % vs.length].id);
 }
 function chooseVersionName(s, title, except, suggest, done){
@@ -1861,6 +1882,7 @@ $('#verFile').addEventListener('change', function(e){
     toast('Guardando “' + f.name + '”…');
     var v = await storeVersionFile(s, f, name); if (!v) return;
     if (curSong() === s) renderVersions();
+    if (mix && mix.s === s) await mixStart(s);
     render(); toast('Versão “' + v.name + '” adicionada', 2500);
     versionsSheet(s);
   });
@@ -1870,22 +1892,31 @@ async function removeVersion(s, v){
   if (!(await confirmBox('Apagar a versão “' + v.name + '”? O áudio dela sai do aparelho; a letra, as partes e as anotações continuam.', 'Apagar'))) return;
   var playingThis = curSong() === s && curVersion().id === v.id;
   if (v.id === s.id) {
-    /* a principal guarda o áudio com o id da música: a próxima versão passa para o lugar dela */
-    var next = vs[1], a = await loadAudio(next.id);
+    /* a principal guarda o áudio com o id da música: a próxima versão passa para o lugar dela
+       (uma que comece em 0:00: as gravações por cima da base não servem de relógio) */
+    var next = vs.find(function(x, k){ return k && !x.at; });
+    if (!next) { toast('Esta é a base das gravações. Apague as gravações antes.', 4000); return; }
+    var a = await loadAudio(next.id);
     if (!a) { toast('Não foi possível apagar esta versão'); return; }
     var rec = { id:s.id, buf:a.buf, type:a.type };
     if (db) await save('audio', rec); else mem.audio.set(s.id, rec);
     await remove('audio', next.id); mem.audio.delete(next.id);
     s.size = next.size; s.duration = next.duration;
-    s.versions = [{ id:s.id, name:next.name, size:next.size, duration:next.duration }].concat(vs.slice(2));
+    s.versions = [{ id:s.id, name:next.name, size:next.size, duration:next.duration }].concat(vs.filter(function(x){ return x !== v && x !== next; }));
     if (state.vid === next.id) state.vid = s.id;
+    if (s.mix && s.mix.t) { if (s.mix.t[next.id]) s.mix.t[s.id] = s.mix.t[next.id]; else delete s.mix.t[s.id]; delete s.mix.t[next.id]; }
   } else {
     await remove('audio', v.id); mem.audio.delete(v.id);
     s.versions = vs.filter(function(x){ return x !== v; });
+    if (s.mix && s.mix.t) delete s.mix.t[v.id];
   }
+  if (!hasVersions(s) && s.mix) s.mix.on = false;
   await saveSong(s);
-  if (playingThis) { state.vid = null; await switchVersion(versionsOf(s)[0].id); }
-  else if (curSong() === s) renderVersions();
+  var mixing = !!(mix && mix.s === s);
+  if (mixing) mixStop();
+  if (playingThis || (mixing && v.id === s.id)) { state.vid = null; await switchVersion(versionsOf(s)[0].id, true); }
+  if (mixing && mixWanted(s)) await mixStart(s);
+  if (curSong() === s) renderVersions();
   render(); toast('Versão apagada'); versionsSheet(s);
 }
 function versionMenu(s, v){
@@ -1895,6 +1926,346 @@ function versionMenu(s, v){
   acts.push({ label:'Trocar o áudio…', fn:function(){ swapAudio(s, v); } });
   if (versionsOf(s).length > 1) acts.push({ label:'Apagar versão', danger:true, fn:function(){ removeVersion(s, v); } });
   actionSheet(v.name, acts);
+}
+/* ---------- Mixer: as versões tocando juntas, cada uma com seu volume ----------
+   A base (a 1ª versão) toca no `audio` de sempre e é o relógio de tudo (letra, acordes, partes, A–B).
+   As outras tocam em <audio> extras que seguem a base. O volume passa pelo Web Audio, porque no iPhone
+   o volume do <audio> não muda. Na música: s.mix = { on, t: { idDaVersão: { g: volume 0–1, m: mudo, s: solo } } } */
+var mix = null, masterGain = null, mixSyncAt = 0;
+function routeMaster(){
+  if (masterGain) return true;
+  try {
+    var c = getCtx(), src = c.createMediaElementSource(audio);
+    masterGain = c.createGain(); src.connect(masterGain); masterGain.connect(c.destination);
+    return true;
+  } catch(e){ return false; }
+}
+function mixWanted(s){ return !!(s && s.mix && s.mix.on && hasVersions(s)); }
+function mixLevel(s, vid){ var t = (s.mix && s.mix.t && s.mix.t[vid]) || {}; return { g: typeof t.g === 'number' ? t.g : 1, m: !!t.m, s: !!t.s }; }
+function mixSet(s, vid, k, val){
+  if (!s.mix) s.mix = { on:false, t:{} };
+  if (!s.mix.t) s.mix.t = {};
+  (s.mix.t[vid] || (s.mix.t[vid] = {}))[k] = val;
+}
+/* Volume que sai de verdade: com algum solo, só os solos tocam; mudo é zero */
+function mixHeard(s, vid){
+  var solo = versionsOf(s).some(function(v){ return mixLevel(s, v.id).s; }), L = mixLevel(s, vid);
+  return solo ? (L.s ? L.g : 0) : (L.m ? 0 : L.g);
+}
+function mixGains(){
+  if (!masterGain) return;
+  var now = actx.currentTime;
+  if (!mix) { masterGain.gain.setTargetAtTime(1, now, 0.015); return; }
+  masterGain.gain.setTargetAtTime(mixHeard(mix.s, versionsOf(mix.s)[0].id), now, 0.015);
+  mix.tracks.forEach(function(x){ x.gain.gain.setTargetAtTime(mixHeard(mix.s, x.v.id), now, 0.015); });
+}
+function mixDrop(tracks){
+  tracks.forEach(function(x){
+    try { x.el.pause(); x.el.removeAttribute('src'); x.el.load(); } catch(e){}
+    try { x.gain.disconnect(); } catch(e){}
+    URL.revokeObjectURL(x.url);
+  });
+}
+async function mixStart(s){
+  mixStop();
+  if (!mixWanted(s) || curSong() !== s) return false;
+  if (!routeMaster()) { toast('Este aparelho não consegue tocar as versões juntas'); return false; }
+  var m = { s:s, tracks:[] }, vs = versionsOf(s).slice(1);
+  mix = m;
+  for (var i = 0; i < vs.length; i++) {
+    var a = await loadAudio(vs[i].id);
+    if (mix !== m) { mixDrop(m.tracks); return false; }   /* trocou de música no meio */
+    if (!a || !a.buf) continue;
+    var el = new Audio(), url = URL.createObjectURL(new Blob([a.buf], { type:a.type }));
+    el.preload = 'auto'; el.src = url; el.dataset.mixv = vs[i].id;
+    el.preservesPitch = true; el.mozPreservesPitch = true; el.webkitPreservesPitch = true;
+    var g = actx.createGain(); actx.createMediaElementSource(el).connect(g); g.connect(actx.destination);
+    m.tracks.push({ v:vs[i], el:el, url:url, gain:g });
+  }
+  mixGains(); mixSync(true);
+  if (curSong() === s) renderVersions();
+  return true;
+}
+function mixStop(){
+  if (!mix) return;
+  var m = mix; mix = null;
+  mixDrop(m.tracks); mixGains();
+}
+/* As faixas extras seguem a base: mesma posição (menos o começo da faixa, at), play/pausa e velocidade */
+function mixSync(force){
+  var tracks = (mix ? mix.tracks : []).concat(recPreview ? [recPreview] : []);
+  if (!tracks.length) return;
+  var t = audio.currentTime, playing = !audio.paused && !audio.ended, rate = audio.playbackRate;
+  tracks.forEach(function(x){
+    var el = x.el, pos = t - (x.v.at || 0), d = el.duration;
+    if (el.playbackRate !== rate) { el.defaultPlaybackRate = rate; el.playbackRate = rate; }
+    var inside = pos >= 0 && (!isFinite(d) || pos < d - 0.05);
+    if (!playing || !inside) { if (!el.paused) el.pause(); }
+    if (!inside) return;
+    if (!el.seeking && (force || Math.abs(el.currentTime - pos) > 0.06)) { try { el.currentTime = pos; } catch(e){} }
+    if (playing && el.paused) el.play().catch(function(){});
+  });
+}
+async function mixEnable(s, on){
+  if (!s.mix) s.mix = { on:false, t:{} };
+  s.mix.on = !!on;
+  await saveSong(s);
+  if (curSong() !== s) return;
+  if (on) {
+    var base = versionsOf(s)[0].id;
+    if (state.vid !== base) await switchVersion(base, true);
+    await mixStart(s);
+  } else mixStop();
+  renderVersions();
+}
+/* Chip de uma faixa com o mixer ligado: liga/desliga o som dela (e desfaz os solos) */
+function mixToggleHeard(s, vid){
+  var heard = mixHeard(s, vid) > 0;
+  versionsOf(s).forEach(function(v){ if (mixLevel(s, v.id).s) mixSet(s, v.id, 's', false); });
+  mixSet(s, vid, 'm', heard);
+  if (!heard && mixLevel(s, vid).g === 0) mixSet(s, vid, 'g', 1);
+  mixGains(); renderVersions(); saveSongSoon(s);
+  var v = versionsOf(s).find(function(x){ return x.id === vid; });
+  if (v) toast(v.name + (heard ? ': em silêncio' : ': tocando'), 1200);
+}
+function mixerSheet(s){
+  function body(){
+    var vs = versionsOf(s), on = mixWanted(s), my = myNaipe();
+    var hasMine = !!my && vs.some(function(v){ return naipeKey(v.name) === naipeKey(my); });
+    if (vs.length < 2) return '<h2>Mixer</h2><p>O mixer toca as versões da música juntas (o piano, os naipes…), cada uma com seu volume.</p>' +
+      '<p>Esta música tem um áudio só. Adicione outra versão para misturar.</p>' +
+      '<div class="mx-acts"><button class="btn sec" data-m="rec">● Gravar voz</button><button class="btn sec" data-m="add">+ Adicionar versão</button></div>' +
+      '<div class="m-actions"><span class="grow"></span><button class="btn" data-m="x">Fechar</button></div>';
+    return '<h2>Mixer</h2>' +
+      '<p class="small">As versões tocam juntas, cada uma com seu volume. A letra segue a primeira (' + esc(vs[0].name) + ').</p>' +
+      '<button class="btn mx-on' + (on ? '' : ' sec') + '" data-m="on" aria-pressed="' + on + '">' + (on ? 'Tocando juntas ✓' : 'Tocar juntas') + '</button>' +
+      '<div class="mx-list">' + vs.map(function(v, k){
+        var L = mixLevel(s, v.id), mine = !!my && naipeKey(v.name) === naipeKey(my);
+        return '<div class="mx-row' + (mixHeard(s, v.id) > 0 ? '' : ' off') + '" data-vid="' + v.id + '">' +
+          '<div class="mx-n"><b>' + esc(v.name) + '</b>' + (k === 0 ? '<span>base</span>' : '') + (mine ? '<em class="vr-me">meu naipe</em>' : '') + '</div>' +
+          '<input type="range" class="mx-g" min="0" max="100" step="5" value="' + Math.round(L.g * 100) + '" aria-label="Volume de ' + esc(v.name) + '">' +
+          '<button type="button" class="mx-b" data-mx="m" aria-pressed="' + L.m + '" aria-label="Mudo: ' + esc(v.name) + '">M</button>' +
+          '<button type="button" class="mx-b" data-mx="s" aria-pressed="' + L.s + '" aria-label="Solo: ' + esc(v.name) + '">S</button></div>';
+      }).join('') + '</div>' +
+      '<div class="mx-acts">' + (hasMine ? '<button class="btn sec" data-m="mine">Destacar meu naipe</button>' : '') +
+      '<button class="btn sec" data-m="reset">Zerar</button><button class="btn sec" data-m="rec">● Gravar voz</button><button class="btn sec" data-m="add">+ Adicionar versão</button></div>' +
+      '<div class="m-actions"><span class="grow"></span><button class="btn" data-m="x">Pronto</button></div>';
+  }
+  function changed(){
+    if (mix && mix.s === s) mixGains();
+    if (curSong() === s) renderVersions();
+    saveSongSoon(s);
+    document.querySelectorAll('#sheet .mx-row').forEach(function(r){ r.classList.toggle('off', !(mixHeard(s, r.dataset.vid) > 0)); });
+  }
+  function refresh(){ $('#sheet').innerHTML = body(); }
+  modal(body());
+  $('#sheet').oninput = function(e){
+    var r = e.target.closest('.mx-g'); if (!r) return;
+    mixSet(s, r.closest('.mx-row').dataset.vid, 'g', r.value / 100); changed();
+  };
+  $('#sheet').onclick = async function(e){
+    var mb = e.target.closest('[data-mx]');
+    if (mb) { var vid = mb.closest('.mx-row').dataset.vid, k = mb.dataset.mx; mixSet(s, vid, k, !mixLevel(s, vid)[k]); changed(); refresh(); return; }
+    var b = e.target.closest('[data-m]'); if (!b) return;
+    var m = b.dataset.m;
+    if (m === 'x') { closeModal(); return; }
+    if (m === 'add') { closeModal(); addVersion(s); return; }
+    if (m === 'rec') { closeModal(); recordSheet(s); return; }
+    if (m === 'on') {
+      var on = !mixWanted(s);
+      await mixEnable(s, on); refresh();
+      toast(on ? (curSong() === s ? 'Versões tocando juntas' : 'O mixer liga quando esta música tocar') : 'Mixer desligado', 1800);
+      return;
+    }
+    if (m === 'reset') { if (s.mix) s.mix.t = {}; changed(); refresh(); toast('Volumes zerados', 1200); return; }
+    if (m === 'mine') {
+      var my = myNaipe();
+      if (!s.mix) s.mix = { on:false, t:{} };
+      s.mix.t = {};
+      versionsOf(s).forEach(function(v, k){ s.mix.t[v.id] = { g: naipeKey(v.name) === naipeKey(my) ? 1 : k === 0 ? 0.8 : 0.25 }; });
+      changed();
+      if (!mixWanted(s)) await mixEnable(s, true);
+      refresh(); toast('Destaque: ' + prettyNaipe(my), 1500);
+    }
+  };
+}
+/* ---------- Gravar voz: o microfone grava enquanto a base toca ----------
+   A gravação vira uma versão da música com `at`: o ponto da música (em segundos) onde ela começa. Fica em WAV
+   mono de 24 kHz: o webm do MediaRecorder não deixa pular para outro ponto e não toca no iPhone. */
+var REC_RATE = 24000, recPreview = null;
+function recLatency(){
+  var v = NaN; try { v = parseFloat(localStorage.getItem('ensaio-latencia')); } catch(e){}
+  if (isFinite(v)) return v;
+  var l = actx ? (actx.outputLatency || 0) + (actx.baseLatency || 0) : 0;
+  return l > 0.02 ? +l.toFixed(3) : 0.1;
+}
+function wait(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+function recordSheet(s){
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) { toast('Este navegador não grava áudio', 3500); return; }
+  if (curSong() !== s || !audio.src) { toast('Toque a música no player para gravar por cima dela', 3500); return; }
+  if (state.rate !== 1) { toast('Volte a velocidade para 1× para gravar', 3500); return; }
+  if (freeBytes() < 5 * 1048576) { toast('O espaço de ' + fmtSize(STORAGE_LIMIT) + ' do Ensaio está cheio.', 5000); return; }
+  var my = myNaipe(), now = audio.currentTime || 0, opts = [{ t:0, label:'Do começo da música' }];
+  if (now > 1) opts.push({ t:now, label:'Daqui (' + fmt(now) + ')' });
+  if (state.loopA != null && Math.abs(state.loopA - now) > 0.5 && state.loopA > 0.5) opts.push({ t:state.loopA, label:'Do começo do trecho repetido (' + fmt(state.loopA) + ')' });
+  modal('<h2>Gravar voz</h2>' +
+    '<p>O microfone grava enquanto a base toca. A gravação vira uma faixa do mixer, junto com as outras versões.</p>' +
+    '<p class="rec-warn"><b>Use fone com fio.</b> Sem fone, o som da base entra na gravação. Fone Bluetooth atrasa.</p>' +
+    '<label class="m-lbl" for="recName">Nome da faixa</label>' +
+    '<input class="field" id="recName" maxlength="30" autocomplete="off" value="' + esc(my ? prettyNaipe(my) : 'Voz') + '">' +
+    '<span class="m-lbl">Começar</span><div class="rec-from" role="radiogroup">' + opts.map(function(o, k){
+      return '<label class="rec-opt"><input type="radio" name="recFrom" value="' + o.t + '"' + (k === opts.length - 1 ? ' checked' : '') + '> ' + esc(o.label) + '</label>';
+    }).join('') + '</div>' +
+    '<p class="small">Depois de 3 segundos, a música toca e a gravação começa. Toque em Parar quando acabar.</p>' +
+    '<div class="m-actions"><span class="grow"></span><button class="btn sec" data-m="x">Cancelar</button><button class="btn" data-m="go">● Gravar</button></div>');
+  $('#sheet').onclick = function(e){
+    var b = e.target.closest('[data-m]'); if (!b) return;
+    if (b.dataset.m !== 'go') { closeModal(); return; }
+    var name = $('#recName').value.trim().slice(0, 30) || 'Voz', from = +($('#sheet input[name=recFrom]:checked') || { value:0 }).value;
+    closeModal(); recStart(s, name, from);
+  };
+}
+async function recStart(s, name, from){
+  var stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false } }); }
+  catch(e){ toast(e && e.name === 'NotAllowedError' ? 'Sem permissão para usar o microfone. Libere nas configurações do navegador.' : 'Não foi possível abrir o microfone', 5000); return; }
+  if (curSong() !== s) { stream.getTracks().forEach(function(t){ t.stop(); }); return; }
+  if (state.sync) finishSync(true);
+  if (state.adjust) finishAdjust(true);
+  recPreviewStop();
+  try { getCtx(); } catch(e){}
+  audio.pause();
+  state.loopA = state.loopB = null; state.loopPart = null; lastPart = -2;
+  var mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(function(t){ try { return MediaRecorder.isTypeSupported(t); } catch(e){ return false; } }) || '';
+  var r = { s:s, name:name, from:from, stream:stream, chunks:[], bytes:0, phase:'count' };
+  try { r.mr = mime ? new MediaRecorder(stream, { mimeType:mime }) : new MediaRecorder(stream); }
+  catch(e){ stream.getTracks().forEach(function(t){ t.stop(); }); toast('Este navegador não grava áudio', 3500); return; }
+  state.rec = r;
+  r.mr.ondataavailable = function(e){
+    if (!e.data || !e.data.size) return;
+    r.chunks.push(e.data); r.bytes += e.data.size;
+    /* o WAV final ocupa ~3 MB por minuto: para antes de estourar o limite */
+    if (r.phase === 'rec' && (audio.currentTime - from) * REC_RATE * 2 > freeBytes() - 2 * 1048576) { recStop(); toast('A gravação parou: o espaço do Ensaio acabou', 5000); }
+  };
+  audio.currentTime = from; lastActive = -2; userScrollAt = 0;
+  renderTools(); $('#rStop').textContent = 'Parar';
+  for (var n = 3; n > 0; n--) { if (state.rec !== r) return; $('#rTime').textContent = 'Começa em ' + n + '…'; await wait(1000); }
+  if (state.rec !== r) return;
+  await new Promise(function(res){ r.mr.onstart = res; try { r.mr.start(1000); } catch(e){ res(); } setTimeout(res, 2000); });
+  if (state.rec !== r) return;
+  r.r0 = performance.now(); r.phase = 'rec';
+  await new Promise(function(res){
+    function h(){ audio.removeEventListener('playing', h); res(); }
+    audio.addEventListener('playing', h); setTimeout(h, 3000);
+    audio.play().catch(function(){});
+  });
+  if (state.rec !== r) return;
+  /* quanto já tinha sido gravado quando a base começou: a gravação começa esse tanto antes */
+  r.base0 = audio.currentTime - (performance.now() - r.r0) / 1000;
+  $('#rTime').textContent = 'Gravando 0:00';
+  r.timer = setInterval(function(){ if (state.rec === r) $('#rTime').textContent = 'Gravando ' + fmt(audio.currentTime - from); }, 250);
+}
+function recRelease(r){
+  clearInterval(r.timer);
+  try { r.stream.getTracks().forEach(function(t){ t.stop(); }); } catch(e){}
+}
+function recCancel(){
+  var r = state.rec; if (!r) return;
+  state.rec = null; r.phase = 'off';
+  r.mr.onstop = null; try { if (r.mr.state !== 'inactive') r.mr.stop(); } catch(e){}
+  recRelease(r); audio.pause(); renderTools();
+}
+function recStop(){
+  var r = state.rec; if (!r) return;
+  if (r.phase !== 'rec') { recCancel(); return; }
+  r.phase = 'stopping'; state.rec = null;
+  var stoppedAt = audio.currentTime;
+  r.mr.onstop = function(){ recFinish(r, stoppedAt); };
+  try { r.mr.stop(); } catch(e){ recFinish(r, stoppedAt); }
+  recRelease(r); audio.pause(); renderTools();
+}
+/* Gravação (webm/mp4) → WAV mono 16 bits, que toca em todo lugar e deixa pular para qualquer ponto */
+async function toWav(buf){
+  var c = getCtx();
+  var ab = await new Promise(function(res, rej){ var p = c.decodeAudioData(buf, res, rej); if (p && p.then) p.then(res, rej); });
+  var len = Math.max(1, Math.ceil(ab.duration * REC_RATE)), off = new OfflineAudioContext(1, len, REC_RATE), src = off.createBufferSource();
+  src.buffer = ab; src.connect(off.destination); src.start();
+  var data = (await off.startRendering()).getChannelData(0), n = data.length, out = new ArrayBuffer(44 + n * 2), v = new DataView(out);
+  function w(o, str){ for (var i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); }
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, REC_RATE, true); v.setUint32(28, REC_RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (var i = 0; i < n; i++) { var x = Math.max(-1, Math.min(1, data[i])); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7FFF, true); }
+  return { buf:out, dur:n / REC_RATE };
+}
+async function recFinish(r, stoppedAt){
+  var blob = new Blob(r.chunks, { type:r.mr.mimeType || 'audio/webm' });
+  if (!blob.size || stoppedAt - r.from < 0.5) { toast('Nada foi gravado'); return; }
+  toast('Preparando a gravação…', 30000);
+  var wav;
+  try { wav = await toWav(await blob.arrayBuffer()); } catch(e){ toast('Não foi possível ler a gravação', 4000); return; }
+  hideToast();
+  recReview({ s:r.s, name:r.name, from:r.from, buf:wav.buf, dur:wav.dur, start:r.base0 != null ? r.base0 : r.from, lat:recLatency() });
+}
+function recPreviewStart(take){
+  recPreviewStop();
+  try {
+    var c = getCtx(), el = new Audio(), url = URL.createObjectURL(new Blob([take.buf], { type:'audio/wav' })), g = c.createGain();
+    el.preload = 'auto'; el.src = url; el.dataset.mixv = 'preview';
+    c.createMediaElementSource(el).connect(g); g.connect(c.destination);
+    recPreview = { v:{ id:'preview', at:take.start - take.lat }, el:el, url:url, gain:g };
+  } catch(e){ recPreview = null; }
+}
+function recPreviewStop(){
+  if (!recPreview) return;
+  mixDrop([recPreview]); recPreview = null;
+}
+function recReview(take){
+  if (curSong() !== take.s) return;
+  if (!recPreview) recPreviewStart(take);
+  function latTxt(){ return Math.round(take.lat * 1000) + ' ms'; }
+  modal('<h2>Gravação: ' + esc(take.name) + '</h2>' +
+    '<p>' + fmt(take.dur) + ' gravados a partir de ' + fmt(take.from) + '. Ouça junto com a base e, se precisar, acerte o encaixe.</p>' +
+    '<button class="btn rec-play" data-m="play">▶ Ouvir junto</button>' +
+    '<span class="m-lbl">Atraso da voz</span>' +
+    '<div class="rec-lat">' + [-0.05, -0.01].map(function(d){ return '<button type="button" class="tool" data-lat="' + d + '" aria-label="Adiantar a voz ' + Math.round(-d * 1000) + ' milissegundos">−' + Math.round(-d * 1000) + '</button>'; }).join('') +
+    '<b id="recLatV" aria-live="polite">' + latTxt() + '</b>' +
+    [0.01, 0.05].map(function(d){ return '<button type="button" class="tool" data-lat="' + d + '" aria-label="Atrasar a voz ' + Math.round(d * 1000) + ' milissegundos">+' + Math.round(d * 1000) + '</button>'; }).join('') + '</div>' +
+    '<p class="small">A voz está atrasada em relação à base? Aumente. Adiantada? Diminua. O valor fica guardado para as próximas gravações.</p>' +
+    '<div class="m-actions"><button class="btn ghost" data-m="del">Descartar</button><span class="grow"></span><button class="btn sec" data-m="again">Gravar de novo</button><button class="btn" data-m="ok">Salvar</button></div>',
+    function(){ recReview(take); });
+  $('#sheet').onclick = async function(e){
+    var lb = e.target.closest('[data-lat]');
+    if (lb) {
+      take.lat = Math.max(0, Math.min(1, +(take.lat + +lb.dataset.lat).toFixed(3)));
+      if (recPreview) recPreview.v.at = take.start - take.lat;
+      $('#recLatV').textContent = latTxt(); mixSync(true); return;
+    }
+    var b = e.target.closest('[data-m]'); if (!b) return;
+    var m = b.dataset.m;
+    if (m === 'play') {
+      if (!audio.paused) { audio.pause(); b.textContent = '▶ Ouvir junto'; return; }
+      audio.currentTime = Math.max(0, take.from - 1); lastActive = -2;
+      audio.play().catch(function(){}); b.textContent = '❚❚ Pausar'; return;
+    }
+    audio.pause(); closeModal(); recPreviewStop();
+    if (m === 'del') { toast('Gravação descartada'); return; }
+    if (m === 'again') { recStart(take.s, take.name, take.from); return; }
+    try { localStorage.setItem('ensaio-latencia', String(take.lat)); } catch(_){}
+    var v = await storeRecording(take);
+    if (!v) return;
+    await mixEnable(take.s, true);
+    render(); toast('Gravação salva: “' + v.name + '”', 2500);
+  };
+}
+async function storeRecording(take){
+  var s = take.s, id = uid(), rec = { id:id, buf:take.buf, type:'audio/wav' };
+  if (usedBytes() + take.buf.byteLength > STORAGE_LIMIT) { toast('A gravação não cabe no limite de ' + fmtSize(STORAGE_LIMIT), 5000); return null; }
+  try { if (db) await save('audio', rec); else mem.audio.set(id, rec); }
+  catch(e){ toast('Sem espaço para guardar a gravação', 4000); return null; }
+  var v = { id:id, name:uniqueVersionName(s, take.name), size:take.buf.byteLength, duration:+take.dur.toFixed(2), at:+(take.start - take.lat).toFixed(3) || 0.001 };
+  s.versions = versionsOf(s).concat([v]); sortVersions(s);
+  await saveSong(s);
+  return v;
 }
 function versionsSheet(s){
   function body(){
@@ -1907,7 +2278,7 @@ function versionsSheet(s){
           '<span>' + (d ? fmt(d) : '—') + (cur && cur.id === v.id ? ' · tocando' : '') + '</span></div>' +
           '<button class="icon-btn small" data-vmenu="' + v.id + '" aria-label="Opções da versão ' + esc(v.name) + '">' + ICON.more + '</button></div>';
       }).join('') + '</div>' +
-      '<button class="btn sec" data-m="add">+ Adicionar versão</button>' +
+      '<div class="ver-acts"><button class="btn sec" data-m="add">+ Adicionar versão</button>' + (hasVersions(s) ? '<button class="btn sec" data-m="mixer">Mixer</button>' : '') + '</div>' +
       '<label class="naipe-l">Meu naipe <select id="naipeSel">' + [''].concat(NAIPE_NAMES.slice(1, 7)).map(function(n){
         return '<option value="' + n + '"' + (n === my ? ' selected' : '') + '>' + (n || 'Nenhum') + '</option>';
       }).join('') + '</select></label>' +
@@ -1926,6 +2297,7 @@ function versionsSheet(s){
     if (vm) { var v = versionsOf(s).find(function(x){ return x.id === vm.dataset.vmenu; }); if (v) versionMenu(s, v); return; }
     var b = e.target.closest('[data-m]'); if (!b) return;
     if (b.dataset.m === 'add') { closeModal(); addVersion(s); return; }
+    if (b.dataset.m === 'mixer') { mixerSheet(s); return; }
     closeModal();
   };
 }
@@ -2021,6 +2393,7 @@ async function exportPack(p){
         var fn = 'audio/' + (i + 1) + '-' + (j + 1) + '.' + audioExt(a.type);
         entries.push({ name:fn, data:new Uint8Array(a.buf) }); nAudio++;
         o.audio.push({ name: vs.length > 1 ? vs[j].name : 'Original', file:fn, type:a.type || 'audio/mpeg', duration: vDuration(s, vs[j]) || null });
+        if (j && vs[j].at) o.audio[o.audio.length - 1].at = vs[j].at;
       }
       meta.push(o);
     }
@@ -2060,7 +2433,8 @@ async function importPack(file){
     return { title:s.title.trim().slice(0, 120), notes: typeof s.notes === 'string' ? s.notes.slice(0, 1000) : '', lyrics:cleanLyrics(s.lyrics), parts:cleanParts(s.parts),
       transpose:cleanTranspose(s.transpose), pitches:cleanPitches(s.pitches),
       audio: s.audio.filter(function(a){ return a && typeof a.file === 'string' && files[a.file]; }).slice(0, 12).map(function(a){
-        return { name: typeof a.name === 'string' && a.name.trim() ? a.name.trim().slice(0, 30) : 'Original', file:a.file, type: typeof a.type === 'string' ? a.type : 'audio/mpeg', size:files[a.file].data.length };
+        return { name: typeof a.name === 'string' && a.name.trim() ? a.name.trim().slice(0, 30) : 'Original', file:a.file, type: typeof a.type === 'string' ? a.type : 'audio/mpeg', size:files[a.file].data.length,
+          at: typeof a.at === 'number' && isFinite(a.at) && Math.abs(a.at) < 36000 ? +a.at.toFixed(3) : 0 };
       }) };
   }).filter(function(s){ return s.audio.length; });
   if (!songs.length) { toast('O pacote não tem músicas com áudio'); return; }
@@ -2104,6 +2478,7 @@ async function importPack(file){
         if (db) await save('audio', rec); else mem.audio.set(id, rec);
         var nm = a.name, base = nm, c = 2; while (vers.some(function(v){ return normTitle(v.name) === normTitle(nm); })) nm = base + ' ' + c++;
         vers.push({ id:id, name:nm, size:ab.byteLength, duration:await probeDuration(ab, a.type) });
+        if (j && a.at) vers[vers.length - 1].at = a.at;
       }
       s.size = vers[0].size; s.duration = vers[0].duration;
       if (vers.length > 1) s.versions = vers; else delete s.versions;
@@ -2159,6 +2534,7 @@ $('#swapFile').addEventListener('change', async function(e){
     state.loopA = state.loopB = null; state.loopPart = null; lastPart = -2; lastActive = -2;
     renderPlayer(); setPlayIcons();
   }
+  if (mix && mix.s === s) await mixStart(s);
   render();
   var timed = s.lyrics.some(function(l){ return l.t != null; }) || (s.parts && s.parts.length);
   if (timed && old && dur && Math.abs(dur - old) > 2) toast('Áudio trocado. A duração mudou (' + fmt(old) + ' → ' + fmt(dur) + '): confira os tempos em Sincronizar → Ajustar tempos.', 7000);
@@ -2249,7 +2625,7 @@ function addToPlaylistMenu(s){
 async function deleteSong(id){
   var cur = curSong(), ds = songById(id), delVersions = ds ? versionsOf(ds).map(function(v){ return v.id; }) : [id];
   if (cur && cur.id === id) {
-    audio.pause(); audio.removeAttribute('src'); audio.load();
+    mixStop(); audio.pause(); audio.removeAttribute('src'); audio.load();
     if (curUrl) { URL.revokeObjectURL(curUrl); curUrl = null; }
     state.queue = []; state.qi = -1; state.sync = null; state.adjust = null; closePlayer();
   } else if (state.queue.indexOf(id) >= 0) {
@@ -2353,7 +2729,7 @@ $('#pEdit').onclick = function(){
      try { localStorage.setItem('ensaio-vnotes', othersHidden() ? 'all' : 'mine'); } catch(_){} renderLyrics(); toast(othersHidden() ? 'Só as anotações do seu naipe' : 'Anotações de todos os naipes'); } }] : [])
    .concat([{ label:'Cores do marca-texto', fn:markNamesEditor }, { label:'Exportar letra (.lrc)', fn:function(){ exportLrc(s); } }])
    .concat(state.pending.length ? [{ label:'Usar letra importada…', fn:function(){ useImportedLyrics(s); } }] : [])
-   .concat([{ label:'Versões (naipe)…', fn:function(){ versionsSheet(s); } }, { label:'Trocar o áudio…', fn:function(){ swapAudio(s, curVersion()); } }]));
+   .concat([{ label:'Mixer (versões juntas)…', fn:function(){ mixerSheet(s); } }, { label:'Gravar voz por cima…', fn:function(){ recordSheet(s); } }, { label:'Versões (naipe)…', fn:function(){ versionsSheet(s); } }, { label:'Trocar o áudio…', fn:function(){ swapAudio(s, curVersion()); } }]));
 };
 $('#pNotes').onclick = function(){ if (curSong()) notesEditor(curSong()); };
 $('#mkLegend').onclick = markNamesEditor;
@@ -2361,7 +2737,10 @@ $('#pStage').onclick = enterStage;
 $('#pPitch').onclick = $('#stPitch').onclick = function(){ var s = curSong(); if (s) pitchSheet(s); };
 $('#versions').addEventListener('click', function(e){
   var b = e.target.closest('.ver-chip'); if (!b) return;
-  if (b.dataset.vedit) { var s = curSong(); if (s) versionsSheet(s); return; }
+  var s = curSong(); if (!s) return;
+  if (b.dataset.vedit) { versionsSheet(s); return; }
+  if (b.dataset.mixer) { mixerSheet(s); return; }
+  if (mix && mix.s === s) { mixToggleHeard(s, b.dataset.vid); return; }
   switchVersion(b.dataset.vid);
 });
 $('#stExit').onclick = exitStage;
@@ -2406,6 +2785,8 @@ $('#adjBar').addEventListener('click', function(e){
 $('#sMark').onclick = function(){ if (state.sync && state.sync.chords) markChord(); else markLine(); };
 $('#sUndo').onclick = function(){ if (state.sync && state.sync.chords) undoChord(); else undoLine(); };
 $('#sDone').onclick = function(){ finishSync(); toast('Sincronização salva'); };
+$('#rStop').onclick = function(){ if (state.rec && state.rec.phase === 'count') recCancel(); else recStop(); };
+$('#rCancel').onclick = function(){ recCancel(); toast('Gravação cancelada'); };
 $('#sCancel').onclick = cancelSync;
 var sizes = ['s','m','l'];
 try { var sv = localStorage.getItem('ensaio-size'); if (sizes.indexOf(sv) >= 0) $('#lyrics').dataset.size = sv; } catch(e){}
@@ -2456,8 +2837,11 @@ seek.addEventListener('input', function(){ seeking = true; $('#tCur').textConten
 seek.addEventListener('change', function(){ if (audio.duration) audio.currentTime = seek.value / 1000 * audio.duration; seeking = false; lastActive = -2; userScrollAt = 0; });
 
 /* Eventos do áudio */
-audio.addEventListener('play', function(){ setPlayIcons(); requestWake(); });
-audio.addEventListener('pause', function(){ setPlayIcons(); if (!stageOn()) releaseWake(); });
+audio.addEventListener('play', function(){ setPlayIcons(); requestWake(); if (masterGain && actx.state !== 'running') actx.resume().catch(function(){}); mixSync(true); });
+audio.addEventListener('pause', function(){ setPlayIcons(); if (!stageOn()) releaseWake(); mixSync(); if (state.rec && state.rec.phase === 'rec') recStop(); });
+audio.addEventListener('seeking', function(){ if (state.rec && state.rec.phase === 'rec') { recStop(); toast('A gravação parou porque a música mudou de ponto', 3000); } });
+audio.addEventListener('seeked', function(){ mixSync(true); });
+audio.addEventListener('ratechange', function(){ mixSync(); });
 audio.addEventListener('timeupdate', checkLoop);
 audio.addEventListener('loadedmetadata', function(){
   applyRate(); renderTools();
@@ -2465,6 +2849,7 @@ audio.addEventListener('loadedmetadata', function(){
   if (s && isFinite(audio.duration) && !s.duration) { s.duration = audio.duration; save('songs', s).catch(function(){}); renderView(); }
 });
 audio.addEventListener('ended', function(){
+  mixSync();
   if (state.sync) finishSync();
   if (state.adjust) { setPlayIcons(); return; }
   /* Trecho repetindo até o fim da música (ex.: a última parte): volta ao início do trecho */

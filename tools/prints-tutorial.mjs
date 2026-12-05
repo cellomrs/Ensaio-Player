@@ -257,6 +257,12 @@ try {
   await ev(`(async()=>{ T.ring(null); document.querySelector('#versions [data-vedit]').click(); await T.sleep(700); })()`);
   await shot('43-meu-naipe');
   await ev(`(async()=>{ T.click('#sheet [data-m=x]'); await T.sleep(300); })()`);
+  /* Mixer e gravar voz */
+  await ev(`(async()=>{ T.click('#versions [data-mixer]'); await T.sleep(700); T.click('#sheet [data-m=mine]'); await T.sleep(1500); __a.pause(); })()`);
+  await shot('48-mixer');
+  await ev(`(async()=>{ T.click('#sheet [data-m=x]'); await T.sleep(300); __a.currentTime = 16.5; await T.sleep(300); T.click('#pEdit'); await T.sleep(600); T.act('Gravar voz'); await T.sleep(700); })()`);
+  await shot('49-gravar');
+  await ev(`(async()=>{ T.click('#sheet [data-m=x]'); await T.sleep(300); T.click('#versions [data-mixer]'); await T.sleep(700); T.click('#sheet [data-m=reset]'); await T.sleep(300); T.click('#sheet [data-m=on]'); await T.sleep(800); T.click('#sheet [data-m=x]'); await T.sleep(300); __a.pause(); })()`);
 
   /* ---------- Para o regente ---------- */
   await ev(`T.idb(async d => { const s = (await T.getAll(d, 'songs')).find(x => x.title === 'Ave Maria');
