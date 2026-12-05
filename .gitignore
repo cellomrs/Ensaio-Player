@@ -1,0 +1,2 @@
+# Prints e logs das falhas dos testes (node tests/run.mjs)
+tests/saida/

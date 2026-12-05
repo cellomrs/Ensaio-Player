@@ -1,0 +1,12 @@
+{
+  "name": "ensaio",
+  "private": true,
+  "description": "Player de música para estudar repertório. O app não tem build nem dependências; este arquivo só guarda atalhos para os testes e os prints do tutorial.",
+  "scripts": {
+    "test": "node tests/run.mjs",
+    "prints": "node tools/prints-tutorial.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
