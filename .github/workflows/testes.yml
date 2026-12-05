@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Testes no Chrome (tela de celular)
@@ -20,7 +20,7 @@ jobs:
           CHROME: /usr/bin/google-chrome
       - name: Guardar prints das falhas
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: saida-dos-testes
           path: tests/saida/
