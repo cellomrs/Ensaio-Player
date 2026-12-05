@@ -355,7 +355,7 @@ if(window.parent!==window)document.documentElement.classList.add('embed');</scri
     <figure class="phone"><img src="img/tutorial/34-cifras.webp" width="780" height="1688" loading="lazy" alt="Letra com os acordes em cima das sílabas e o verso atual destacado"></figure>
     <div class="txt">
       <h3>Acordes em cima da letra</h3>
-      <p>Os acordes aparecem em cima da sílaba e acompanham a letra sincronizada. No verso que está tocando, eles ficam mais escuros, para ler rápido.</p>
+      <p>Os acordes aparecem em cima da sílaba e acompanham a letra sincronizada. No verso que está tocando, eles ficam mais escuros, para ler rápido, e o acorde que está soando acende: maior e com fundo amarelo.</p>
       <p>Para colocar, cole a cifra no editor de letra em um destes formatos:</p>
       <ul>
         <li><b>Acordes entre colchetes</b>, antes da sílaba: <code>[D]Na estrada de [G]terra</code>. Funciona junto com os tempos .lrc.</li>
@@ -376,6 +376,22 @@ if(window.parent!==window)document.documentElement.classList.add('embed');</scri
       <p class="tip">Transpor muda só os acordes mostrados. O áudio continua no tom em que foi gravado.</p>
     </div>
   </div>
+  <div class="step">
+    <figure class="phone"><img src="img/tutorial/47-sincronizar-acordes.webp" width="780" height="1688" loading="lazy" alt="Modo sincronizar acordes com o próximo acorde contornado e o botão Marcar acorde destacado"></figure>
+    <div class="txt">
+      <h3>Acertar o momento de cada acorde</h3>
+      <p>Sem nada marcado, o Ensaio calcula quando cada acorde entra pela posição dele no verso. Numa sílaba longa, ele pode acender um pouco antes ou depois. Para acertar:</p>
+      <ol>
+        <li>Com os versos já <a href="#sincronizar">sincronizados</a>, toque em <b>Sincronizar → Sincronizar acordes, um por um</b>.</li>
+        <li>O próximo acorde aparece com contorno. Dê play.</li>
+        <li>Toque em <b>Marcar acorde</b> no instante em que ele entra.</li>
+        <li>Errou? <b>Voltar acorde</b> recua a música e você marca de novo. Para pular para outro verso, toque nele.</li>
+        <li><b>Concluir</b> salva; <b>Cancelar</b> descarta as marcas desta vez.</li>
+      </ol>
+      <p>Não precisa marcar todos: os que ficarem sem marca continuam no tempo calculado.</p>
+      <p class="tip">Para desfazer tudo, toque em <b>Sincronizar → Acordes de volta ao tempo estimado</b>.</p>
+    </div>
+  </div>
 </section>
 
 <section class="tut-sec" id="sincronizar">
@@ -394,12 +410,13 @@ if(window.parent!==window)document.documentElement.classList.add('embed');</scri
     </div>
   </div>
   <div class="step">
-    <figure class="phone"><img src="img/tutorial/15-menu-tempos.webp" width="780" height="1688" loading="lazy" alt="Menu Tempos da letra com Ajustar tempos e Sincronizar de novo"></figure>
+    <figure class="phone"><img src="img/tutorial/15-menu-tempos.webp" width="780" height="1688" loading="lazy" alt="Menu Tempos da letra com Ajustar tempos, Sincronizar de novo e Sincronizar acordes"></figure>
     <div class="txt">
       <p>Se a letra já tem tempos, <b>Sincronizar</b> pergunta o que fazer:</p>
       <ul>
         <li><b>Ajustar tempos</b>: corrige versos que acendem cedo ou tarde (próximo passo);</li>
-        <li><b>Sincronizar de novo, verso por verso</b>: marca tudo outra vez.</li>
+        <li><b>Sincronizar de novo, verso por verso</b>: marca tudo outra vez;</li>
+        <li><b>Sincronizar acordes, um por um</b>: quando a letra tem cifra, marca o momento de cada acorde (veja <a href="#cifras">Cifras e tom</a>).</li>
       </ul>
     </div>
   </div>
@@ -419,6 +436,7 @@ if(window.parent!==window)document.documentElement.classList.add('embed');</scri
         <li><b>Concluir</b> salva; <b>Cancelar</b> volta tudo como estava.</li>
       </ol>
       <p>A cada toque a música volta 2 segundos antes do verso e toca, para você conferir na hora. Embaixo à esquerda aparece o tempo do verso.</p>
+      <p>Os acordes com momento marcado andam junto com o verso.</p>
       <p class="tip">A letra toda está adiantada ou atrasada igual? Escolha <b>Letra toda</b> e resolva com um toque.</p>
     </div>
   </div>

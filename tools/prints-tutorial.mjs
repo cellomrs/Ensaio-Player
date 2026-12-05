@@ -178,6 +178,10 @@ try {
   await ev(`(async()=>{ T.act('Sincronizar de novo'); await T.sleep(700); __a.pause(); T.ring('#sMark'); })()`);
   await shot('16-sincronizar');
   await ev(`(async()=>{ T.ring(null); T.click('#sCancel'); await T.sleep(500); __a.pause(); })()`);
+  await ev(`(async()=>{ T.click('#bSync'); await T.sleep(600); T.act('Sincronizar acordes'); await T.sleep(700); __a.pause();
+    document.querySelector('#lyrics .line[data-i="1"]').click(); await T.sleep(500); T.ring('#sMark'); })()`);
+  await shot('47-sincronizar-acordes');
+  await ev(`(async()=>{ T.ring(null); T.click('#sCancel'); await T.sleep(500); __a.pause(); })()`);
 
   /* ---------- 7. Ajustar ---------- */
   await ev(`(async()=>{ T.click('#bSync'); await T.sleep(600); T.act('Ajustar tempos'); await T.sleep(700); __a.pause(); T.ring('#adjBar .adj-steps'); })()`);
