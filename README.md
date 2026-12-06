@@ -1,6 +1,6 @@
 # 🎙️ Ensaio 🎙️
 
-Player de música para o celular, feito para estudar repertório: toque seus arquivos de áudio, acompanhe a letra sincronizada (com cifras), repita ou desacelere os trechos difíceis e leve o repertório para o palco. Pensado também para coros: kits de naipe, notas iniciais e um pacote de ensaio que o regente manda pronto para o coro.
+Player de música para o celular, feito para estudar repertório: toque seus arquivos de áudio, acompanhe a letra sincronizada (com cifras), repita ou desacelere os trechos difíceis e leve o repertório para o palco. Pensado também para coros: kits de naipe tocando juntos no mixer, vozes gravadas por cima da base, notas iniciais e um pacote de ensaio que o regente manda pronto para o coro.
 
 Tudo roda no navegador, sem build nem dependências. Nenhuma música, letra ou anotação sai do seu aparelho.
 
@@ -57,14 +57,15 @@ Tudo roda no navegador, sem build nem dependências. Nenhuma música, letra ou a
 
 ### No palco
 
-- **Modo palco**: tela cheia só com a letra bem grande (com cifras e marca-texto), a posição na fila e a próxima música no alto. Toque na letra para mostrar os controles; toque nas bordas para trocar de música, que fica pronta, sem tocar, para a banda entrar junto. O diapasão (notas iniciais) e a versão do naipe também aparecem no alto. Tocar ou segurar um verso não faz nada, para evitar toques sem querer, e a tela fica acesa mesmo com a música parada
+- **Modo palco**: tela cheia só com a letra bem grande (com cifras e marca-texto), a posição na fila e a próxima música no alto. Toque na letra para mostrar os controles; toque nas bordas para trocar de música, que fica pronta, sem tocar, para a banda entrar junto. O diapasão (notas iniciais) e a versão do naipe também aparecem no alto; com o mixer ligado, as versões continuam tocando juntas. Tocar ou segurar um verso não faz nada, para evitar toques sem querer, e a tela fica acesa mesmo com a música parada
 - **Pedal de virar página (Bluetooth) e teclado**: os dois botões do pedal podem ir de parte em parte, tocar/pausar ou trocar de música. Atalhos: Espaço (tocar/pausar), ← → (5 s), Shift + ← → ou P/N (música), L (repetir a parte), V (próxima versão/naipe), F (modo palco) e ? (lista de atalhos)
 
 ### Para o regente
 
-- **Pacote de ensaio**: em **Opções** da playlist, **Enviar pacote de ensaio (com áudios)…** gera um .zip com tudo (letra sincronizada, partes, cifras, marca-texto, anotações, notas iniciais, versões por naipe e os áudios). O coralista abre em **Importar dados** e recebe a playlist pronta. Reenviar um pacote atualizado substitui, sem duplicar
+- **Pacote de ensaio**: em **Opções** da playlist, **Enviar pacote de ensaio (com áudios)…** gera um .zip com tudo (letra sincronizada, partes, cifras, marca-texto, anotações, notas iniciais, versões por naipe, vozes gravadas por cima da base e os áudios). O coralista abre em **Importar dados** e recebe a playlist pronta. Reenviar um pacote atualizado substitui, sem duplicar
 - **Notas iniciais por naipe**: a nota de partida de cada naipe (ou de todos, em uníssono). O ícone de diapasão no player e no modo palco toca a minha nota (Meu naipe), todas uma a uma e o acorde, ou a de cada naipe; dá para ouvir cada nota antes de salvar
 - **Anotações por naipe** no verso (“Tenor: respirar aqui”): cada coralista vê a do seu naipe destacada e pode esconder as dos outros
+- **Montar o arranjo sem estúdio**: grave cada voz por cima da base em **Letra → Gravar voz por cima…**, confira tudo junto no **Mixer** e mande no pacote de ensaio. Cada coralista ajusta os volumes no próprio aparelho
 
 ### Anotações
 
@@ -164,9 +165,9 @@ Para escrever um teste novo, crie `tests/<nome>.test.mjs` exportando `{ name, ru
 
 ## Onde ficam os dados
 
-Músicas, letras, anotações e playlists ficam no IndexedDB do navegador, no aparelho e no endereço onde foram criadas. As preferências do aparelho (tema, músicas por página, “ao terminar”, cifras visíveis, nomes das cores, pedal, meu naipe, anotações de outros naipes visíveis ou não e o atraso da gravação de voz). Os volumes do mixer ficam guardados em cada música, só neste aparelho (não vão no backup nem no pacote) ficam no `localStorage`.
+Músicas, letras, anotações e playlists ficam no IndexedDB do navegador, no aparelho e no endereço onde foram criadas. As preferências do aparelho (tema, músicas por página, “ao terminar”, cifras visíveis, nomes das cores, pedal, meu naipe, anotações de outros naipes visíveis ou não e o atraso da gravação de voz) ficam no `localStorage`. Os volumes do mixer ficam guardados em cada música, só neste aparelho: não vão no backup nem no pacote.
 
-O app limita os áudios a 1 GB (cerca de 100 a 200 músicas em MP3), já que é feito para o repertório em ensaio, não para guardar uma coleção. O fim da aba Músicas mostra quanto foi usado e quanto falta; músicas que passariam do limite não são adicionadas. O limite fica na constante `STORAGE_LIMIT` em `js/app.js`.
+O app limita os áudios a 1 GB (cerca de 100 a 200 músicas em MP3; as vozes gravadas ocupam cerca de 3 MB por minuto), já que é feito para o repertório em ensaio, não para guardar uma coleção. O fim da aba Músicas mostra quanto foi usado e quanto falta; músicas que passariam do limite não são adicionadas. O limite fica na constante `STORAGE_LIMIT` em `js/app.js`.
 
 - Limpar os dados do navegador apaga tudo. Antes, use **Exportar dados** (fim da aba Músicas).
 - No iPhone, o Safari pode apagar dados de sites pouco usados. Instalar o app na tela de início evita isso.
@@ -212,7 +213,9 @@ Os testes e as ferramentas não fazem parte do app: não entram no `SHELL` do `s
 - Media Session API para os controles na tela de bloqueio
 - Screen Wake Lock API para manter a tela acesa
 - Fullscreen API para o modo palco, e eventos de teclado para o pedal
-- Web Audio API para as notas iniciais (diapasão), sem arquivos de som
+- Web Audio API para as notas iniciais (diapasão), sem arquivos de som, e para o volume de cada faixa do mixer (no iPhone, o volume do `<audio>` não muda)
+- Mixer: a base toca no `<audio>` do player, que é o relógio de tudo; as outras versões tocam em `<audio>` extras que seguem a base (posição, pausa e velocidade sem mudar o tom)
+- MediaDevices (getUserMedia) e MediaRecorder para gravar a voz; a gravação é convertida para WAV mono de 24 kHz (OfflineAudioContext), que toca em todo lugar e deixa pular para qualquer ponto
 - ZIP gerado e lido pelo próprio app (CRC32 e, para pacotes recompactados, DecompressionStream)
 - Web Share API para compartilhar o arquivo .lrc e o arquivo de dados
 - Web App Manifest e Service Worker para instalar e usar sem internet
