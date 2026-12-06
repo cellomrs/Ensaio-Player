@@ -18,8 +18,13 @@ export default {
     const tut = () => ev(`(()=>{ const f = T.$('#tutFrame'), d = f && f.contentDocument; return { aberto: !T.$('#tutorial').hidden, secoes: d ? d.querySelectorAll('.tut-sec').length : 0, tocando: T.playing() }; })()`);
     await ev(`(async()=>{ await T.addFiles(['Estrada_de_Terra.wav']); T.click('#libList .row-main'); await T.sleep(1200); T.click('[data-v=help]'); await T.sleep(400); T.click('.tut-link'); await T.sleep(2000); })()`);
     await t.check('abre pela Ajuda, por cima do app, com a música tocando', await tut(), { aberto:true, secoes:ids.length, tocando:true });
-    await ev(`(async()=>{ T.$('#tutFrame').contentDocument.querySelector('a[href="#ferramentas"]').click(); await T.sleep(1500); })()`);
-    await t.check('o sumário leva à seção', await ev(`Math.round(T.$('#tutFrame').contentDocument.querySelector('#ferramentas').getBoundingClientRect().top)`), x => x >= 0 && x < 120);
+    /* a rolagem é suave e a página é longa (e as imagens carregam no caminho): espera a seção parar de se mexer, até 8 s */
+    const topo = await ev(`(async()=>{ const d = T.$('#tutFrame').contentDocument; d.querySelector('a[href="#ferramentas"]').click();
+      const y = () => Math.round(d.querySelector('#ferramentas').getBoundingClientRect().top);
+      let ant = null, parado = 0;
+      for (let i = 0; i < 53; i++) { await T.sleep(150); const v = y(); parado = v === ant ? parado + 1 : 0; ant = v; if (parado >= 3 && v >= 0 && v < 120) break; }
+      return ant; })()`);
+    await t.check('o sumário leva à seção', topo, x => x >= 0 && x < 120);
     await ev(`(async()=>{ T.$('#tutFrame').contentDocument.querySelector('#tutBack').click(); await T.sleep(800); })()`);
     await t.check('"Voltar ao app" fecha, fica na Ajuda e a música não para', { ...(await tut()), aba: await ev(`T.$('.tab[aria-current]').textContent`) }, { aberto:false, secoes:ids.length, tocando:true, aba:'Ajuda' });
     await ev(`(async()=>{ T.click('.tut-link'); await T.sleep(800); history.back(); await T.sleep(800); })()`);

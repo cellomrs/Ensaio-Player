@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tutorial do Ensaio</title>
-<meta name="description" content="Passo a passo do Ensaio, com imagens: músicas, playlists, letra sincronizada, ferramentas de ensaio, backup e instalação.">
+<meta name="description" content="Passo a passo do Ensaio, com imagens: músicas, playlists, letra sincronizada, versões por naipe e mixer, ferramentas de ensaio, backup e instalação.">
 <meta name="theme-color" content="#E9EDF4">
 <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
@@ -44,7 +44,7 @@ if(window.parent!==window)document.documentElement.classList.add('embed');</scri
     <li><a href="#menu">Menu de cada música</a></li>
     <li><a href="#playlists">Playlists</a></li>
     <li><a href="#tocar">Tocar e o player</a></li>
-    <li><a href="#versoes">Versões por naipe (coral)</a></li>
+    <li><a href="#versoes">Versões por naipe, mixer e gravar voz</a></li>
     <li><a href="#regente">Para o regente</a></li>
     <li><a href="#partes">Partes da música</a></li>
     <li><a href="#observacoes">Observações da música</a></li>
@@ -187,7 +187,7 @@ if(window.parent!==window)document.documentElement.classList.add('embed');</scri
       <h3>O player</h3>
       <ul>
         <li><b>Seta no alto à esquerda:</b> fecha o player sem parar a música.</li>
-        <li><b>Letra</b> (alto à direita): editar, ajustar tempos, transpor, esconder as cifras ou exportar a letra.</li>
+        <li><b>Letra</b> (alto à direita): editar, ajustar tempos, transpor, esconder as cifras, exportar a letra, abrir o <a href="#mixer">mixer</a> ou gravar uma voz.</li>
         <li><b>Partes</b> (acima da barra de posição): pule direto para o verso, o refrão… Veja <a href="#partes">Partes da música</a>.</li>
         <li><b>Letra rolando:</b> o verso atual fica destacado e a tela acompanha. Tocar num verso pula a música para ele.</li>
         <li><b>Barra de posição:</b> arraste para ir a qualquer ponto.</li>
@@ -201,8 +201,8 @@ if(window.parent!==window)document.documentElement.classList.add('embed');</scri
 </section>
 
 <section class="tut-sec" id="versoes">
-  <h2><span class="n">6</span>Versões por naipe (coral)</h2>
-  <p class="sec-lead">Os kits de ensaio do regente — Tutti, Soprano, Contralto, Tenor, Baixo — como uma música só, com uma letra.</p>
+  <h2><span class="n">6</span>Versões por naipe, mixer e gravar voz</h2>
+  <p class="sec-lead">Os kits de ensaio do regente — Tutti, Soprano, Contralto, Tenor, Baixo — como uma música só, com uma letra. Toque uma voz de cada vez ou todas juntas no <a href="#mixer">mixer</a>, e grave a sua por cima da base.</p>
   <div class="step">
     <figure class="phone"><img src="img/tutorial/41-kit.webp" width="780" height="1688" loading="lazy" alt="Pergunta Kits de naipe: Ave Maria com Soprano, Contralto, Tenor e Baixo, e os botões Adicionar separadas e Agrupar"></figure>
     <div class="txt">
@@ -235,7 +235,7 @@ if(window.parent!==window)document.documentElement.classList.add('embed');</scri
   <div class="step">
     <figure class="phone"><img src="img/tutorial/48-mixer.webp" width="780" height="1688" loading="lazy" alt="Janela Mixer com Tocando juntas ligado e uma linha por versão, com volume, M e S; Contralto marcado como meu naipe"></figure>
     <div class="txt">
-      <h3>Mixer: as versões juntas</h3>
+      <h3 id="mixer">Mixer: as versões juntas</h3>
       <p>Toque em <b>Mixer</b>, o primeiro dos botões de versão, e em <b>Tocar juntas</b>. Agora as versões tocam ao mesmo tempo, cada uma com seu volume.</p>
       <ul>
         <li>Arraste o volume de cada faixa. <b>M</b> deixa muda; <b>S</b> faz tocar sozinha.</li>
@@ -270,7 +270,7 @@ if(window.parent!==window)document.documentElement.classList.add('embed');</scri
     <div class="txt">
       <h3>Pacote de ensaio</h3>
       <ol>
-        <li>Monte a playlist com letra sincronizada, partes, cifras, marca-texto, anotações, notas iniciais e versões por naipe.</li>
+        <li>Monte a playlist com letra sincronizada, partes, cifras, marca-texto, anotações, notas iniciais e versões por naipe. As vozes que você <a href="#mixer">gravar por cima da base</a> também vão.</li>
         <li>Na playlist, <b>Opções → Enviar pacote de ensaio (com áudios)…</b>.</li>
         <li><b>Compartilhar</b> pelo WhatsApp, e-mail ou Drive, ou <b>Baixar arquivo</b>.</li>
       </ol>
@@ -705,6 +705,7 @@ if(window.parent!==window)document.documentElement.classList.add('embed');</scri
         <li>Marque as partes (Intro, Verso, Refrão…).</li>
         <li>Monte a playlist na ordem do ensaio e confira a duração total do repertório.</li>
         <li>Coral? Adicione o kit de naipes de uma vez e agrupe; escolha <b>Meu naipe</b>.</li>
+        <li>Falta a gravação de uma voz? Grave por cima da base com <b>Letra → Gravar voz por cima…</b>.</li>
         <li>Regente? Mande a playlist pronta com <b>Enviar pacote de ensaio</b>.</li>
         <li>Faça um <b>Exportar dados</b> para garantir.</li>
       </ul>
@@ -714,6 +715,7 @@ if(window.parent!==window)document.documentElement.classList.add('embed');</scri
       <ul>
         <li>Segure a parte difícil e escolha <b>Repetir esta parte</b> (ou marque um trecho com <b>A–B</b>).</li>
         <li>Baixe para 0,75× e vá subindo até 1×.</li>
+        <li>No <b>Mixer</b>, toque em <b>Destacar meu naipe</b> para aprender; depois abaixe a sua voz até zero e veja se você se segura com os outros naipes.</li>
         <li>Use <b>Repetir esta música</b> para passar várias vezes sem tocar no celular.</li>
         <li>Segure os versos para anotar entradas e respirações, e pinte com o marca-texto o que é seu.</li>
       </ul>
