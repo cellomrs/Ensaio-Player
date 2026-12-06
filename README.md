@@ -8,6 +8,7 @@ Tudo roda no navegador, sem build nem dependências. Nenhuma música, letra ou a
 
 | Versão | O que mudou |
 | --- | --- |
+| **2.15** | **Alinhar com a base**: duas gravações da mesma música que começam em pontos diferentes (silêncio, contagem, introdução a mais) ficam alinhadas. O app calcula a diferença sozinho, e dá para ouvir as duas juntas, ajustar na mão ou marcar o mesmo ponto nas duas. |
 | **2.13** | **Mixer**: as versões tocam juntas, cada uma com seu volume, mudo e solo, e **Destacar meu naipe**. **Gravar voz** pelo microfone por cima da base, com ajuste de atraso; a gravação vira uma faixa do mixer e vai no pacote de ensaio. |
 | **2.10** | **Sincronizar acordes**: marque o momento exato de cada acorde tocando em **Marcar acorde** enquanto a música toca. Os tempos acompanham o **Ajustar tempos**, a edição do verso, o backup e o pacote de ensaio. |
 | **2.9** | **Cifra acompanhando o áudio**: o acorde que está soando acende no player e no modo palco (maior e com fundo amarelo). |
@@ -31,6 +32,7 @@ Tudo roda no navegador, sem build nem dependências. Nenhuma música, letra ou a
 - O que acontece ao terminar uma música: pausar, seguir a fila até o fim (padrão), repetir a música ou repetir a fila toda
 - Trocar o áudio de uma música (arquivo errado ou gravação melhor), mantendo letra, cifras, partes, marca-texto e anotações
 - **Versões por naipe** (kits do coral): várias gravações da mesma música (Tutti, Soprano, Contralto, Tenor, Baixo, Piano) com uma letra só. Arquivos como `Ave Maria - Soprano.mp3` são agrupados ao adicionar; no player, os botões de versão trocam a voz no mesmo ponto da música, e **Meu naipe** abre sempre a sua voz
+- **Alinhar com a base**: uma versão que começa em outro ponto (silêncio, contagem ou introdução a mais) é alinhada com a base: **Calcular automaticamente** compara os dois áudios; depois é só conferir com **Ouvir** juntas, corrigir no ajuste fino (de 10 ms a 1 s) ou **Marcar o mesmo ponto** nas duas. A versão alinhada toca no mixer seguindo a base, e a letra continua no tempo certo
 - **Mixer**: as versões tocando juntas, sincronizadas, cada uma com volume, **M** (mudo) e **S** (solo). **Destacar meu naipe** deixa a sua voz em primeiro plano. A primeira versão é a base: letra, acordes, partes, A–B e velocidade seguem o tempo dela
 - **Gravar voz** por cima da base, pelo microfone (com fone com fio): contagem, gravação a partir do começo, do ponto atual ou do trecho repetido, revisão com **Ouvir junto** e **Atraso da voz** (guardado por aparelho). A gravação fica em WAV (cerca de 3 MB por minuto) e vira mais uma faixa do mixer
 - Controles na tela de bloqueio e nos fones, quando o celular permite
@@ -97,6 +99,7 @@ Atalhos para o dia a dia:
 - **Palavra ou acorde errado:** segure o verso.
 - **Acorde acendendo fora de hora:** **Sincronizar → Sincronizar acordes, um por um** (os versos precisam estar sincronizados antes).
 - **Estudar a sua voz no kit do coral:** adicione todos os arquivos do kit de uma vez, toque em **Agrupar** e escolha **Meu naipe** em **⋯ → Versões (naipe)…**.
+- **Uma versão começa antes ou depois das outras:** **⋯** ao fim dos botões de versão → menu da versão → **Alinhar com a base…** → **Calcular automaticamente**.
 - **Ouvir os naipes juntos:** botão **Mixer** no player → **Tocar juntas** (ou **Destacar meu naipe**).
 - **Gravar a sua voz por cima da base:** com fone com fio, **Letra → Gravar voz por cima…**.
 - **Mandar o repertório para o coro:** playlist → **Opções** → **Enviar pacote de ensaio**. O coro importa em **Importar dados**.
@@ -156,6 +159,7 @@ O Chrome é encontrado sozinho no Windows, no macOS e no Linux; se estiver em ou
 | `importacao` | Escolher áudio, Usar letra importada, Trocar o áudio, vínculo pelo nome |
 | `versoes-naipe` | nomes de arquivo com naipe, agrupar, trocar de voz no mesmo ponto, Meu naipe, gerenciar versões |
 | `mixer` | tocar juntas, faixas sincronizadas com a base (seek, pausa, velocidade), mudo/solo/volume, Destacar meu naipe, recarregar, desligar |
+| `alinhar` | Calcular automaticamente (bipes deslocados 3,2 s), ajuste fino, Ouvir juntas, marcar o mesmo ponto, Salvar, a versão alinhada no mixer em solo, tecla V, Meu naipe, Zerar, silêncio sem resultado |
 | `gravar` | gravar com microfone falso, contagem, parar/pausar/cancelar, revisão e atraso, WAV com início certo, prévia junto, Gravar de novo/Descartar, pacote leva as gravações |
 | `regente` | anotações por naipe, notas iniciais, pacote de ensaio (ZIP válido, importar, reimportar, recompactado) |
 | `pwa` | manifesto, instalável, sem internet, aviso de versão nova e atualização |
@@ -215,6 +219,7 @@ Os testes e as ferramentas não fazem parte do app: não entram no `SHELL` do `s
 - Fullscreen API para o modo palco, e eventos de teclado para o pedal
 - Web Audio API para as notas iniciais (diapasão), sem arquivos de som, e para o volume de cada faixa do mixer (no iPhone, o volume do `<audio>` não muda)
 - Mixer: a base toca no `<audio>` do player, que é o relógio de tudo; as outras versões tocam em `<audio>` extras que seguem a base (posição, pausa e velocidade sem mudar o tom)
+- Alinhar com a base: os dois áudios são decodificados em 8 kHz (OfflineAudioContext) e viram uma curva dos ataques (o quanto a energia sobe a cada 10 ms); a correlação entre as curvas, primeiro de 50 em 50 ms e depois de 10 em 10 ms, dá a diferença. Assim um piano e uma voz também se encaixam, pelo ritmo
 - MediaDevices (getUserMedia) e MediaRecorder para gravar a voz; a gravação é convertida para WAV mono de 24 kHz (OfflineAudioContext), que toca em todo lugar e deixa pular para qualquer ponto
 - ZIP gerado e lido pelo próprio app (CRC32 e, para pacotes recompactados, DecompressionStream)
 - Web Share API para compartilhar o arquivo .lrc e o arquivo de dados
@@ -267,6 +272,6 @@ Campos:
 
 ### Pacote de ensaio (.zip)
 
-Um ZIP comum (sem compressão, porque o áudio já é comprimido) com `ensaio.json` e a pasta `audio/`. O `ensaio.json` tem `"kind": "pacote"`, a `playlist` (nome e ordem) e, em cada música, os mesmos campos do arquivo de dados mais `audio`: a lista de gravações (`name` da versão, `file` dentro do ZIP, `type`, `duration` e, nas vozes gravadas por cima da base, `at`: o ponto da música, em segundos, onde a gravação começa). A primeira gravação é a base. O app também lê pacotes recompactados com compressão (deflate).
+Um ZIP comum (sem compressão, porque o áudio já é comprimido) com `ensaio.json` e a pasta `audio/`. O `ensaio.json` tem `"kind": "pacote"`, a `playlist` (nome e ordem) e, em cada música, os mesmos campos do arquivo de dados mais `audio`: a lista de gravações (`name` da versão, `file` dentro do ZIP, `type`, `duration` e, nas vozes gravadas por cima da base e nas versões alinhadas, `at`: o ponto da base, em segundos, onde a gravação começa, negativo quando ela tem um começo a mais; nas alinhadas, também `"al": true`). A primeira gravação é a base. O app também lê pacotes recompactados com compressão (deflate).
 
 `parts`, `chords`, `transpose`, `marks`, `markNames`, `versions`, `pitches` e `vnotes` são opcionais: arquivos exportados antes dessas versões continuam importando.

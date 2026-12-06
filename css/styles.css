@@ -300,6 +300,15 @@ textarea.field.ln-ta{min-height:5.5rem}
 .rec-lat{display:grid;grid-template-columns:1fr 1fr 1.3fr 1fr 1fr;gap:6px;align-items:center;text-align:center;margin-bottom:10px}
 .rec-lat .tool{padding:8px 0;font-variant-numeric:tabular-nums}
 .rec-lat b{font-variant-numeric:tabular-nums}
+/* Alinhar uma versão com a base */
+.al-state{background:var(--surface2);border-radius:10px;padding:10px 12px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.al-auto{width:100%}
+.al-msg:empty{display:none}
+.al-hear,.al-marks{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
+.al-marks{grid-template-columns:1fr 1fr}
+.al-play{display:grid;grid-template-columns:1fr 2fr 1fr;gap:6px;margin-bottom:10px}
+.al-nudge{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.al-nudge .tool,.al-play .tool{padding:8px 0;font-size:.85rem;font-variant-numeric:tabular-nums}
 #sCancel{grid-column:1/-1}
 .mark{background:var(--btn);color:var(--btn-ink);border:0;border-radius:14px;font-weight:700;font-size:1.1rem;padding:18px 6px}
 .adjbar{display:grid;gap:8px}

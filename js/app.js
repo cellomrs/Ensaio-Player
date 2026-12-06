@@ -906,11 +906,17 @@ async function playAt(i, noPlay){
   if (state.sync) finishSync(true);
   if (state.adjust) finishAdjust(true);
   if (state.rec) recCancel();
-  recPreviewStop();
+  previewStop();
   state.qi = i;
   mixStop();
   var s = curSong();
-  state.vid = mixWanted(s) ? s.id : pickVersion(s);
+  var pv = mixWanted(s) ? s.id : pickVersion(s), pvv = versionsOf(s).find(function(x){ return x.id === pv; });
+  if (pvv && pvv.at) {
+    /* o meu naipe começa em outro ponto (alinhado): a base é o relógio e ele toca sozinho no mixer */
+    versionsOf(s).forEach(function(x){ mixSet(s, x.id, 's', x.id === pv); });
+    s.mix.on = true; saveSong(s); pv = s.id;
+  }
+  state.vid = pv;
   var a = await loadAudio(state.vid);
   if (!a && state.vid !== s.id) { state.vid = s.id; a = await loadAudio(s.id); }
   if (!a) { toast('O áudio de “' + s.title + '” não foi encontrado'); return; }
@@ -993,7 +999,7 @@ function tick(){
     updatePartActive();
   }
   checkLoop();
-  if ((mix || recPreview) && performance.now() - mixSyncAt > 250) { mixSyncAt = performance.now(); mixSync(); }
+  if ((mix || previewTrack) && performance.now() - mixSyncAt > 250) { mixSyncAt = performance.now(); mixSync(); }
   requestAnimationFrame(tick);
 }
 
@@ -1768,8 +1774,10 @@ function naipeKey(name){
   return n;
 }
 function naipeRank(name){ var k = NAIPE_RANK.indexOf(naipeKey(name)); return k < 0 ? 99 : k; }
+/* Gravação feita por cima da base (tem `at`, mas não foi alinhada pela janela Alinhar) */
+function isTake(v){ return !!(v && v.at && !v.al); }
 function pickVersion(s){
-  var vs = versionsOf(s).filter(function(v, k){ return !k || !v.at; }), my = myNaipe();
+  var vs = versionsOf(s).filter(function(v, k){ return !k || !isTake(v); }), my = myNaipe();
   if (my && hasVersions(s)) { var v = vs.find(function(x){ return naipeKey(x.name) === naipeKey(my); }); if (v) return v.id; }
   return vs[0].id;
 }
@@ -1832,11 +1840,11 @@ async function switchVersion(vid, keepMix){
     /* gravação feita por cima da base: começa em outro ponto, então toca no mixer, sozinha */
     versionsOf(s).forEach(function(x){ mixSet(s, x.id, 's', x.id === v.id); });
     await mixEnable(s, true);
-    toast(v.name + ': gravação, tocando sozinha no mixer', 2500);
+    toast(v.name + (v.al ? ' (alinhada com a base)' : ': gravação, tocando sozinha no mixer'), 2500);
     return;
   }
   if (mix && !keepMix) { s.mix.on = false; saveSong(s); mixStop(); }
-  if (vid === state.vid && audio.src) return;
+  if (vid === state.vid && audio.src) { renderVersions(); if (!keepMix) toast(v.name, 1200); return; }
   var a = await loadAudio(vid); if (!a) { toast('O áudio desta versão não foi encontrado'); return; }
   var t = audio.currentTime || 0, playing = !audio.paused;
   state.vid = vid;
@@ -1855,13 +1863,14 @@ async function switchVersion(vid, keepMix){
   var timed = s.lyrics.some(function(l){ return l.t != null; }) || (s.parts && s.parts.length);
   var d = vDuration(s, v), d0 = s.duration;
   if (keepMix) return;
-  if (timed && d && d0 && Math.abs(d - d0) > 2) toast(v.name + ': esta versão tem outra duração, os tempos da letra podem não bater', 4000);
+  if (timed && d && d0 && Math.abs(d - d0) > 2) toast(v.name + ': esta versão tem outra duração, os tempos da letra podem não bater. Se ela só começa em outro ponto: ⋯ → Alinhar com a base.', 5000);
   else toast(v.name, 1200);
 }
 function cycleVersion(){
   var s = curSong(); if (!hasVersions(s)) return;
-  var vs = versionsOf(s).filter(function(v, k){ return !k || !v.at; }), k = vs.indexOf(curVersion());
-  switchVersion(vs[(k + 1) % vs.length].id);
+  var vs = versionsOf(s), cur = curVersion();
+  if (mix && mix.s === s) { var solo = vs.filter(function(v){ return mixLevel(s, v.id).s; }); if (solo.length === 1) cur = solo[0]; }
+  switchVersion(vs[(vs.indexOf(cur) + 1) % vs.length].id);
 }
 function chooseVersionName(s, title, except, suggest, done){
   var names = (suggest && NAIPE_NAMES.indexOf(suggest) < 0 ? [suggest] : []).concat(NAIPE_NAMES);
@@ -1895,7 +1904,7 @@ async function removeVersion(s, v){
     /* a principal guarda o áudio com o id da música: a próxima versão passa para o lugar dela
        (uma que comece em 0:00: as gravações por cima da base não servem de relógio) */
     var next = vs.find(function(x, k){ return k && !x.at; });
-    if (!next) { toast('Esta é a base das gravações. Apague as gravações antes.', 4000); return; }
+    if (!next) { toast('Esta é a base das gravações e das versões alinhadas. Apague-as ou zere o alinhamento antes.', 5000); return; }
     var a = await loadAudio(next.id);
     if (!a) { toast('Não foi possível apagar esta versão'); return; }
     var rec = { id:s.id, buf:a.buf, type:a.type };
@@ -1923,6 +1932,7 @@ function versionMenu(s, v){
   var acts = [];
   if (curSong() === s && curVersion().id !== v.id) acts.push({ label:'Tocar esta versão', fn:function(){ switchVersion(v.id); } });
   acts.push({ label:'Renomear', fn:function(){ chooseVersionName(s, 'Renomear “' + v.name + '”', v, null, async function(n){ v.name = n; sortVersions(s); await saveSong(s); if (curSong() === s) { renderVersions(); updateMediaSession(); } versionsSheet(s); }); } });
+  if (v.id !== versionsOf(s)[0].id) acts.push({ label:'Alinhar com a base…', fn:function(){ alignSheet(s, v); } });
   acts.push({ label:'Trocar o áudio…', fn:function(){ swapAudio(s, v); } });
   if (versionsOf(s).length > 1) acts.push({ label:'Apagar versão', danger:true, fn:function(){ removeVersion(s, v); } });
   actionSheet(v.name, acts);
@@ -1931,7 +1941,7 @@ function versionMenu(s, v){
    A base (a 1ª versão) toca no `audio` de sempre e é o relógio de tudo (letra, acordes, partes, A–B).
    As outras tocam em <audio> extras que seguem a base. O volume passa pelo Web Audio, porque no iPhone
    o volume do <audio> não muda. Na música: s.mix = { on, t: { idDaVersão: { g: volume 0–1, m: mudo, s: solo } } } */
-var mix = null, masterGain = null, mixSyncAt = 0;
+var mix = null, masterGain = null, mixSyncAt = 0, previewTrack = null;
 function routeMaster(){
   if (masterGain) return true;
   try {
@@ -1993,7 +2003,7 @@ function mixStop(){
 }
 /* As faixas extras seguem a base: mesma posição (menos o começo da faixa, at), play/pausa e velocidade */
 function mixSync(force){
-  var tracks = (mix ? mix.tracks : []).concat(recPreview ? [recPreview] : []);
+  var tracks = (mix ? mix.tracks : []).concat(previewTrack ? [previewTrack] : []);
   if (!tracks.length) return;
   var t = audio.currentTime, playing = !audio.paused && !audio.ended, rate = audio.playbackRate;
   tracks.forEach(function(x){
@@ -2092,7 +2102,7 @@ function mixerSheet(s){
 /* ---------- Gravar voz: o microfone grava enquanto a base toca ----------
    A gravação vira uma versão da música com `at`: o ponto da música (em segundos) onde ela começa. Fica em WAV
    mono de 24 kHz: o webm do MediaRecorder não deixa pular para outro ponto e não toca no iPhone. */
-var REC_RATE = 24000, recPreview = null;
+var REC_RATE = 24000;
 function recLatency(){
   var v = NaN; try { v = parseFloat(localStorage.getItem('ensaio-latencia')); } catch(e){}
   if (isFinite(v)) return v;
@@ -2132,7 +2142,7 @@ async function recStart(s, name, from){
   if (curSong() !== s) { stream.getTracks().forEach(function(t){ t.stop(); }); return; }
   if (state.sync) finishSync(true);
   if (state.adjust) finishAdjust(true);
-  recPreviewStop();
+  previewStop();
   try { getCtx(); } catch(e){}
   audio.pause();
   state.loopA = state.loopB = null; state.loopPart = null; lastPart = -2;
@@ -2206,22 +2216,24 @@ async function recFinish(r, stoppedAt){
   hideToast();
   recReview({ s:r.s, name:r.name, from:r.from, buf:wav.buf, dur:wav.dur, start:r.base0 != null ? r.base0 : r.from, lat:recLatency() });
 }
-function recPreviewStart(take){
-  recPreviewStop();
+/* Faixa de prévia: um áudio que segue a base começando em `at` (a gravação a revisar, a versão a alinhar) */
+function previewStart(buf, at, type){
+  previewStop();
   try {
-    var c = getCtx(), el = new Audio(), url = URL.createObjectURL(new Blob([take.buf], { type:'audio/wav' })), g = c.createGain();
+    var c = getCtx(), el = new Audio(), url = URL.createObjectURL(new Blob([buf], { type:type || 'audio/wav' })), g = c.createGain();
     el.preload = 'auto'; el.src = url; el.dataset.mixv = 'preview';
+    el.preservesPitch = true; el.mozPreservesPitch = true; el.webkitPreservesPitch = true;
     c.createMediaElementSource(el).connect(g); g.connect(c.destination);
-    recPreview = { v:{ id:'preview', at:take.start - take.lat }, el:el, url:url, gain:g };
-  } catch(e){ recPreview = null; }
+    previewTrack = { v:{ id:'preview', at:at }, el:el, url:url, gain:g };
+  } catch(e){ previewTrack = null; }
 }
-function recPreviewStop(){
-  if (!recPreview) return;
-  mixDrop([recPreview]); recPreview = null;
+function previewStop(){
+  if (!previewTrack) return;
+  mixDrop([previewTrack]); previewTrack = null;
 }
 function recReview(take){
   if (curSong() !== take.s) return;
-  if (!recPreview) recPreviewStart(take);
+  if (!previewTrack) previewStart(take.buf, take.start - take.lat);
   function latTxt(){ return Math.round(take.lat * 1000) + ' ms'; }
   modal('<h2>Gravação: ' + esc(take.name) + '</h2>' +
     '<p>' + fmt(take.dur) + ' gravados a partir de ' + fmt(take.from) + '. Ouça junto com a base e, se precisar, acerte o encaixe.</p>' +
@@ -2237,7 +2249,7 @@ function recReview(take){
     var lb = e.target.closest('[data-lat]');
     if (lb) {
       take.lat = Math.max(0, Math.min(1, +(take.lat + +lb.dataset.lat).toFixed(3)));
-      if (recPreview) recPreview.v.at = take.start - take.lat;
+      if (previewTrack) previewTrack.v.at = take.start - take.lat;
       $('#recLatV').textContent = latTxt(); mixSync(true); return;
     }
     var b = e.target.closest('[data-m]'); if (!b) return;
@@ -2247,7 +2259,7 @@ function recReview(take){
       audio.currentTime = Math.max(0, take.from - 1); lastActive = -2;
       audio.play().catch(function(){}); b.textContent = '❚❚ Pausar'; return;
     }
-    audio.pause(); closeModal(); recPreviewStop();
+    audio.pause(); closeModal(); previewStop();
     if (m === 'del') { toast('Gravação descartada'); return; }
     if (m === 'again') { recStart(take.s, take.name, take.from); return; }
     try { localStorage.setItem('ensaio-latencia', String(take.lat)); } catch(_){}
@@ -2267,6 +2279,185 @@ async function storeRecording(take){
   await saveSong(s);
   return v;
 }
+/* ---------- Alinhar uma versão com a base ----------
+   Dois áudios da mesma música, no mesmo andamento, que começam em pontos diferentes (silêncio, contagem, introdução
+   a mais). A versão ganha um `at`, como as gravações: o ponto da base onde ela começa (negativo: a versão tem um
+   começo a mais, que é pulado) e `al: true`. Ela toca no mixer seguindo a base, que continua sendo o relógio. */
+var ALIGN_HOP = 0.01;   /* resolução do envelope: 10 ms */
+function offText(at){
+  var x = Math.abs(at).toFixed(2).replace('.', ',') + ' s';
+  return Math.abs(at) < 0.005 ? 'As duas começam juntas' : at > 0 ? 'A base tem ' + x + ' a mais no começo' : 'Esta versão tem ' + x + ' a mais no começo';
+}
+/* Decodifica já em 8 kHz e mono: 4 minutos ocupam ~8 MB */
+async function decodeLow(buf){
+  var C = window.OfflineAudioContext || window.webkitOfflineAudioContext, c;
+  try { c = new C(1, 1, 8000); } catch(e){ c = new C(1, 1, 22050); }
+  return await new Promise(function(res, rej){ var p = c.decodeAudioData(buf.slice(0), res, rej); if (p && p.then) p.then(res, rej); });
+}
+/* Onde há "ataques" (notas, sílabas): o quanto a energia (em log) sobe de um trecho de 10 ms para o seguinte.
+   Assim instrumentos diferentes (piano × voz) também se encaixam, pelo ritmo. Normalizado (média 0, desvio 1). */
+function onsetEnvelope(ab){
+  var sr = ab.sampleRate, hop = Math.max(1, Math.round(sr * ALIGN_HOP)), win = hop * 2, ch = [];
+  for (var c = 0; c < Math.min(2, ab.numberOfChannels); c++) ch.push(ab.getChannelData(c));
+  var len = ch[0].length, n = Math.max(0, Math.floor((len - win) / hop) + 1), env = new Float32Array(n), prev = null, sum = 0, sq = 0, k;
+  for (k = 0; k < n; k++) {
+    var e = 0, o = k * hop;
+    for (var i = o; i < o + win; i++) { var x = ch.length > 1 ? (ch[0][i] + ch[1][i]) / 2 : ch[0][i]; e += x * x; }
+    var l = Math.log(1e-7 + e / win), d = prev == null ? 0 : Math.max(0, l - prev);
+    prev = l; env[k] = d; sum += d; sq += d * d;
+  }
+  var mean = n ? sum / n : 0, sd = n ? Math.sqrt(Math.max(0, sq / n - mean * mean)) : 0;
+  if (!(sd > 1e-6)) return null;   /* silêncio ou som parado: não há o que comparar */
+  for (k = 0; k < n; k++) env[k] = (env[k] - mean) / sd;
+  return env;
+}
+/* Média de A[k+L]·B[k] onde os dois se sobrepõem (pelo menos metade do menor) */
+function xcorr(A, B, L){
+  var k0 = Math.max(0, -L), k1 = Math.min(B.length, A.length - L), s = 0;
+  if (k1 - k0 < Math.min(A.length, B.length) / 2) return -Infinity;
+  for (var k = k0; k < k1; k++) s += A[k + L] * B[k];
+  return s / (k1 - k0);
+}
+function poolEnv(A, f){
+  var out = new Float32Array(Math.floor(A.length / f));
+  for (var j = 0; j < out.length; j++) { var s = 0; for (var i = 0; i < f; i++) s += A[j * f + i]; out[j] = s; }
+  return out;
+}
+/* Deslocamento da versão (B) em relação à base (A), em segundos, nos limites de ±maxSec.
+   Primeiro de 50 em 50 ms, depois de 10 em 10 ms perto do melhor, e o pico refinado por uma parábola. */
+function findOffset(A, B, maxSec){
+  var F = 5, Ac = poolEnv(A, F), Bc = poolEnv(B, F), maxL = Math.round(maxSec / (ALIGN_HOP * F)), cs = [], best = -1, bestV = -Infinity;
+  for (var L = -maxL; L <= maxL; L++) { var v = xcorr(Ac, Bc, L); cs.push(v); if (v > bestV) { bestV = v; best = cs.length - 1; } }
+  if (best < 0 || !isFinite(bestV)) return { ok:false };
+  /* confiança: o pico se destaca do resto e do segundo melhor (fora da vizinhança dele) */
+  var vals = cs.filter(isFinite), mean = vals.reduce(function(a, b){ return a + b; }, 0) / vals.length;
+  var sd = Math.sqrt(vals.reduce(function(a, b){ return a + (b - mean) * (b - mean); }, 0) / vals.length) || 1e-9;
+  var second = -Infinity;
+  cs.forEach(function(v, j){ if (Math.abs(j - best) > 6 && v > second) second = v; });
+  var z = (bestV - mean) / sd, ratio = second > 0 ? bestV / second : 99;
+  var L0 = (best - maxL) * F, fb = L0, fv = -Infinity, fine = {};
+  for (L = L0 - F - 2; L <= L0 + F + 2; L++) { fine[L] = xcorr(A, B, L); if (fine[L] > fv) { fv = fine[L]; fb = L; } }
+  var y0 = fine[fb], ym = fine[fb - 1] != null ? fine[fb - 1] : xcorr(A, B, fb - 1), yp = fine[fb + 1] != null ? fine[fb + 1] : xcorr(A, B, fb + 1), dlt = 0;
+  if (isFinite(ym) && isFinite(yp) && ym - 2 * y0 + yp < 0) dlt = Math.max(-0.5, Math.min(0.5, 0.5 * (ym - yp) / (ym - 2 * y0 + yp)));
+  return { ok: z >= 5 && ratio >= 1.1, at: +((fb + dlt) * ALIGN_HOP).toFixed(3), z:z, ratio:ratio };
+}
+async function alignAuto(s, v){
+  var a = await loadAudio(versionsOf(s)[0].id), b = await loadAudio(v.id);
+  if (!a || !a.buf || !b || !b.buf) throw new Error('sem áudio');
+  var A = onsetEnvelope(await decodeLow(a.buf)), B = onsetEnvelope(await decodeLow(b.buf));
+  if (!A || !B) return { ok:false };
+  return findOffset(A, B, Math.min(90, Math.abs(A.length - B.length) * ALIGN_HOP + 15));
+}
+async function alignSheet(s, v){
+  var base = versionsOf(s)[0];
+  if (v.id === base.id) return;
+  if (curSong() !== s || !audio.src) { toast('Toque a música no player para alinhar as versões', 3500); return; }
+  var a = await loadAudio(v.id); if (!a || !a.buf) { toast('O áudio desta versão não foi encontrado'); return; }
+  if (state.sync) finishSync(true);
+  if (state.adjust) finishAdjust(true);
+  var wasVid = state.vid, st = { at: v.at || 0, hear:'both', mb:null, busy:false };
+  audio.pause(); mixStop();
+  if (state.vid !== base.id) await switchVersion(base.id, true);
+  routeMaster();
+  previewStart(a.buf, st.at, a.type);
+  var label = esc(v.name);
+  modal('<h2>Alinhar “' + label + '” com a base</h2>' +
+    '<p class="small">Para dois áudios da música no mesmo andamento que começam em pontos diferentes. A base (' + esc(base.name) + ') segue sendo a referência da letra, das partes e do trecho repetido.</p>' +
+    '<p class="al-state" id="alState" aria-live="polite"></p>' +
+    '<button class="btn al-auto" data-m="auto">Calcular automaticamente</button>' +
+    '<p class="small al-msg" id="alMsg" aria-live="polite"></p>' +
+    '<span class="m-lbl">Ouvir</span>' +
+    '<div class="al-hear" role="group" aria-label="O que ouvir">' + [['both', 'Juntas'], ['base', 'Só a base'], ['ver', 'Só ' + label]].map(function(h){
+      return '<button type="button" class="tool" data-hear="' + h[0] + '">' + h[1] + '</button>';
+    }).join('') + '</div>' +
+    '<div class="al-play"><button type="button" class="tool" data-m="back" aria-label="Voltar 5 segundos">−5 s</button>' +
+    '<button class="btn sec" data-m="play">▶ Ouvir</button><button type="button" class="tool" data-m="fwd" aria-label="Avançar 5 segundos">+5 s</button></div>' +
+    '<span class="m-lbl">Ajuste fino</span>' +
+    '<div class="al-nudge">' + [-1, -0.1, -0.01, 0.01, 0.1, 1].map(function(d){
+      var t = Math.abs(d) < 0.05 ? Math.round(Math.abs(d) * 1000) + ' ms' : String(Math.abs(d)).replace('.', ',') + ' s';
+      return '<button type="button" class="tool" data-nudge="' + d + '" aria-label="' + (d < 0 ? 'Adiantar' : 'Atrasar') + ' a versão ' + t + '">' + (d < 0 ? '−' : '+') + t + '</button>';
+    }).join('') + '</div>' +
+    '<p class="small">A versão está atrasada em relação à base? Toque em −. Adiantada? Toque em +.</p>' +
+    '<span class="m-lbl">Marcar o mesmo ponto</span>' +
+    '<p class="small">Para diferenças grandes: ouça só a base e marque um ponto fácil de reconhecer (a entrada do coro, por exemplo). Depois ouça só a versão e marque o mesmo ponto.</p>' +
+    '<div class="al-marks"><button class="btn sec" data-m="mb">Marcar na base</button><button class="btn sec" data-m="mv">Marcar na versão</button></div>' +
+    '<div class="m-actions"><button class="btn ghost" data-m="zero">Zerar</button><span class="grow"></span><button class="btn sec" data-m="x">Cancelar</button><button class="btn" data-m="ok">Salvar</button></div>',
+    function(){ finish(false); });
+  function msg(t){ var m = $('#alMsg'); if (m) m.textContent = t; }
+  function upd(){
+    if (previewTrack) previewTrack.v.at = st.at;
+    $('#alState').textContent = offText(st.at);
+    mixSync(true);
+  }
+  function hear(h){
+    st.hear = h;
+    var now = actx ? actx.currentTime : 0;
+    if (masterGain) masterGain.gain.setTargetAtTime(h === 'ver' ? 0 : 1, now, 0.015);
+    if (previewTrack) previewTrack.gain.gain.setTargetAtTime(h === 'base' ? 0 : 1, now, 0.015);
+    document.querySelectorAll('#sheet [data-hear]').forEach(function(b){ b.setAttribute('aria-pressed', String(b.dataset.hear === h)); });
+  }
+  function playLabel(){ var b = $('#sheet [data-m=play]'); if (b) b.textContent = audio.paused ? '▶ Ouvir' : '❚❚ Pausar'; }
+  function markLabel(){ var b = $('#sheet [data-m=mb]'); if (b) b.textContent = st.mb == null ? 'Marcar na base' : 'Base: ' + stamp(st.mb) + ' ✓'; }
+  async function finish(ok){
+    audio.removeEventListener('play', playLabel); audio.removeEventListener('pause', playLabel);
+    audio.pause(); closeModal(); previewStop();
+    if (ok) {
+      if (Math.abs(st.at) < 0.005) { delete v.at; delete v.al; }
+      else { if (!isTake(v)) v.al = true; v.at = +st.at.toFixed(3); }
+      await saveSong(s);
+    }
+    if (curSong() !== s) { mixGains(); return; }
+    /* volta ao que tocava: a própria versão (agora alinhada, no mixer em solo), outra versão, ou o mixer */
+    if (wasVid === v.id) await switchVersion(v.id, !v.at);
+    else if (wasVid !== base.id && versionsOf(s).some(function(x){ return x.id === wasVid; })) await switchVersion(wasVid, true);
+    if (mixWanted(s) && !mix) await mixStart(s);
+    mixGains(); renderVersions();
+    if (ok) toast('Alinhamento salvo. ' + offText(v.at || 0), 3000);
+  }
+  upd(); hear('both');
+  $('#sheet').onclick = async function(e){
+    if (curSong() !== s) { finish(false); return; }
+    var nb = e.target.closest('[data-nudge]');
+    if (nb) { st.at = +(st.at + +nb.dataset.nudge).toFixed(3); upd(); return; }
+    var hb = e.target.closest('[data-hear]');
+    if (hb) { hear(hb.dataset.hear); return; }
+    var b = e.target.closest('[data-m]'); if (!b) return;
+    var m = b.dataset.m;
+    if (m === 'x') { finish(false); return; }
+    if (m === 'ok') { finish(true); return; }
+    if (m === 'zero') { st.at = 0; st.mb = null; markLabel(); upd(); msg(''); return; }
+    if (m === 'play') { if (audio.paused) audio.play().catch(function(){}); else audio.pause(); setTimeout(playLabel, 50); return; }
+    if (m === 'back' || m === 'fwd') { audio.currentTime = Math.max(0, Math.min((audio.duration || 1e9) - 0.2, audio.currentTime + (m === 'back' ? -5 : 5))); lastActive = -2; return; }
+    if (m === 'mb') {
+      st.mb = audio.currentTime; markLabel(); hear('ver');
+      msg('Base marcada em ' + stamp(st.mb) + '. Agora ouça só a versão e marque o mesmo ponto nela.');
+      return;
+    }
+    if (m === 'mv') {
+      if (st.mb == null) { msg('Marque primeiro o ponto na base.'); return; }
+      var pv = audio.currentTime - st.at;
+      if (pv < 0) { msg('A versão ainda não começou neste ponto. Avance um pouco.'); return; }
+      st.at = +(st.mb - pv).toFixed(3); st.mb = null; markLabel(); upd(); hear('both');
+      msg('Pontos marcados. Ouça as duas juntas para conferir.');
+      return;
+    }
+    if (m === 'auto') {
+      if (st.busy) return;
+      st.busy = true; b.disabled = true; msg('Comparando os áudios…');
+      await wait(30);
+      var r = null;
+      try { r = await alignAuto(s, v); } catch(err){ r = null; }
+      st.busy = false;
+      if (!$('#alState')) return;   /* a janela fechou */
+      b.disabled = false;
+      if (!r) { msg('Não foi possível ler os áudios.'); return; }
+      if (!r.ok) { msg('Não deu para achar com segurança. Ajuste na mão ou marque o mesmo ponto nas duas.'); return; }
+      st.at = r.at; upd();
+      msg('Encontrado. Ouça as duas juntas para conferir.');
+    }
+  };
+  audio.addEventListener('play', playLabel); audio.addEventListener('pause', playLabel);
+}
 function versionsSheet(s){
   function body(){
     var vs = versionsOf(s), my = myNaipe(), cur = curSong() === s ? curVersion() : null;
@@ -2275,7 +2466,7 @@ function versionsSheet(s){
       '<div class="ver-list">' + vs.map(function(v){
         var d = vDuration(s, v), mine = my && hasVersions(s) && naipeKey(v.name) === naipeKey(my);
         return '<div class="ver-row"><div class="vr-t"><b>' + esc(v.name) + (mine ? ' <em class="vr-me">meu naipe</em>' : '') + '</b>' +
-          '<span>' + (d ? fmt(d) : '—') + (cur && cur.id === v.id ? ' · tocando' : '') + '</span></div>' +
+          '<span>' + (d ? fmt(d) : '—') + (v.at ? (v.al ? ' · alinhada' : ' · gravação') : '') + (cur && cur.id === v.id ? ' · tocando' : '') + '</span></div>' +
           '<button class="icon-btn small" data-vmenu="' + v.id + '" aria-label="Opções da versão ' + esc(v.name) + '">' + ICON.more + '</button></div>';
       }).join('') + '</div>' +
       '<div class="ver-acts"><button class="btn sec" data-m="add">+ Adicionar versão</button>' + (hasVersions(s) ? '<button class="btn sec" data-m="mixer">Mixer</button>' : '') + '</div>' +
@@ -2393,7 +2584,7 @@ async function exportPack(p){
         var fn = 'audio/' + (i + 1) + '-' + (j + 1) + '.' + audioExt(a.type);
         entries.push({ name:fn, data:new Uint8Array(a.buf) }); nAudio++;
         o.audio.push({ name: vs.length > 1 ? vs[j].name : 'Original', file:fn, type:a.type || 'audio/mpeg', duration: vDuration(s, vs[j]) || null });
-        if (j && vs[j].at) o.audio[o.audio.length - 1].at = vs[j].at;
+        if (j && vs[j].at) { o.audio[o.audio.length - 1].at = vs[j].at; if (vs[j].al) o.audio[o.audio.length - 1].al = true; }
       }
       meta.push(o);
     }
@@ -2434,7 +2625,7 @@ async function importPack(file){
       transpose:cleanTranspose(s.transpose), pitches:cleanPitches(s.pitches),
       audio: s.audio.filter(function(a){ return a && typeof a.file === 'string' && files[a.file]; }).slice(0, 12).map(function(a){
         return { name: typeof a.name === 'string' && a.name.trim() ? a.name.trim().slice(0, 30) : 'Original', file:a.file, type: typeof a.type === 'string' ? a.type : 'audio/mpeg', size:files[a.file].data.length,
-          at: typeof a.at === 'number' && isFinite(a.at) && Math.abs(a.at) < 36000 ? +a.at.toFixed(3) : 0 };
+          at: typeof a.at === 'number' && isFinite(a.at) && Math.abs(a.at) < 36000 ? +a.at.toFixed(3) : 0, al: a.al === true };
       }) };
   }).filter(function(s){ return s.audio.length; });
   if (!songs.length) { toast('O pacote não tem músicas com áudio'); return; }
@@ -2478,7 +2669,7 @@ async function importPack(file){
         if (db) await save('audio', rec); else mem.audio.set(id, rec);
         var nm = a.name, base = nm, c = 2; while (vers.some(function(v){ return normTitle(v.name) === normTitle(nm); })) nm = base + ' ' + c++;
         vers.push({ id:id, name:nm, size:ab.byteLength, duration:await probeDuration(ab, a.type) });
-        if (j && a.at) vers[vers.length - 1].at = a.at;
+        if (j && a.at) { vers[vers.length - 1].at = a.at; if (a.al) vers[vers.length - 1].al = true; }
       }
       s.size = vers[0].size; s.duration = vers[0].duration;
       if (vers.length > 1) s.versions = vers; else delete s.versions;

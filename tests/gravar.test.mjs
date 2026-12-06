@@ -40,8 +40,11 @@ export default {
     await t.check('antes do começo da gravação, a faixa dela espera', await ev(`${extras}[0].paused`), true);
     await ev(`(async()=>{ await T.sleep(${Math.ceil((g.at - 2) * 1000) + 1500}); })()`);
     await t.check('depois do começo, ela toca alinhada (posição = base − começo)', await ev(`(()=>{ const x = ${extras}[0]; return { tocando: !x.paused, dif: Math.abs(x.currentTime - (__a.currentTime - ${g.at})) }; })()`), x => x.tocando && x.dif < 0.15);
-    await ev(`(async()=>{ __a.pause(); await T.key('v'); await T.sleep(600); })()`);
-    await t.check('tecla V não troca para a gravação (ela não é relógio): só desliga o mixer', { mixer: (await song()).mix.on, chip: await ev(`T.$('#versions .ver-chip.on:not([data-mixer])').textContent`) }, { mixer:false, chip:'Original' });
+    await ev(`(async()=>{ __a.pause(); await T.key('v'); await T.sleep(800); })()`);
+    s = await song();
+    await t.check('tecla V passa pela gravação: ela toca sozinha no mixer, com a base de relógio', { mixer: s.mix.on, solo: s.mix.t[g.id] && s.mix.t[g.id].s }, { mixer:true, solo:true });
+    await ev(`(async()=>{ await T.key('v'); await T.sleep(800); })()`);
+    await t.check('tecla V de novo: volta para a base, sem mixer', { mixer: (await song()).mix.on, chip: await ev(`T.$('#versions .ver-chip.on:not([data-mixer])').textContent`) }, { mixer:false, chip:'Original' });
     await ev(`(async()=>{ [...document.querySelectorAll('#versions .ver-chip')].find(x => x.textContent === 'Tenor').click(); await T.sleep(1000); })()`);
     s = await song();
     await t.check('tocar no chip da gravação: liga o mixer com ela sozinha (solo)', { mixer: s.mix.on, solo: s.mix.t[g.id], base: await ev(`T.$('#versions .ver-chip[data-vid="' + ${JSON.stringify(s.id)} + '"]').getAttribute('aria-pressed')`) }, { mixer:true, solo:{ s:true }, base:'false' });

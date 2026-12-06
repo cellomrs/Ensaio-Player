@@ -157,6 +157,15 @@ export const PAGE_HELPERS = `
       new Uint8Array(b, 44).fill(128);
       return new File([b], name, { type:'audio/wav' });
     },
+    /* WAV com bipes curtos (80 ms) nos segundos dados, como notas de um instrumento; o resto é silêncio */
+    beeps(name, secs, times, freq = 440){
+      const f = T.wav(name, secs);
+      return f.arrayBuffer().then(b => {
+        const rate = 8000, u = new Uint8Array(b, 44);
+        times.forEach(t => { const i0 = Math.round(t * rate); for (let i = 0; i < 0.08 * rate && i0 + i < u.length; i++) u[i0 + i] = 128 + Math.round(90 * Math.sin(2 * Math.PI * freq * i / rate) * (1 - i / (0.08 * rate))); });
+        return new File([b], name, { type:'audio/wav' });
+      });
+    },
     /* Coloca arquivos num input type=file e dispara o change */
     async give(sel, files, wait = 900){
       const dt = new DataTransfer(); [].concat(files).forEach(f => dt.items.add(f));

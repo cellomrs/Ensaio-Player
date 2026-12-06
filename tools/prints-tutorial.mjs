@@ -263,6 +263,10 @@ try {
   await ev(`(async()=>{ T.click('#sheet [data-m=x]'); await T.sleep(300); __a.currentTime = 16.5; await T.sleep(300); T.click('#pEdit'); await T.sleep(600); T.act('Gravar voz'); await T.sleep(700); })()`);
   await shot('49-gravar');
   await ev(`(async()=>{ T.click('#sheet [data-m=x]'); await T.sleep(300); T.click('#versions [data-mixer]'); await T.sleep(700); T.click('#sheet [data-m=reset]'); await T.sleep(300); T.click('#sheet [data-m=on]'); await T.sleep(800); T.click('#sheet [data-m=x]'); await T.sleep(300); __a.pause(); })()`);
+  await ev(`(async()=>{ document.querySelector('#versions [data-vedit]').click(); await T.sleep(700); document.querySelectorAll('#sheet [data-vmenu]')[2].click(); await T.sleep(700); T.act('Alinhar com a base'); await T.sleep(900);
+    T.click('#sheet [data-nudge="-1"]'); for (let i = 0; i < 4; i++) T.click('#sheet [data-nudge="-0.1"]'); T.click('#sheet [data-nudge="-0.01"]'); T.click('#sheet [data-nudge="-0.01"]'); await T.sleep(300); })()`);
+  await shot('50-alinhar');
+  await ev(`(async()=>{ T.click('#sheet [data-m=x]'); await T.sleep(800); __a.pause(); })()`);
 
   /* ---------- Para o regente ---------- */
   await ev(`T.idb(async d => { const s = (await T.getAll(d, 'songs')).find(x => x.title === 'Ave Maria');
